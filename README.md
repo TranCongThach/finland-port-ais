@@ -1,0 +1,79 @@
+# Theo dõi tàu neo, cập và rời cảng Phần Lan
+
+Nhận biết tàu **thả neo, cập cảng và rời cảng** từ tín hiệu AIS trực tiếp, cảnh báo khi tàu trễ, rồi mỗi đêm đối soát với giờ đến và giờ rời thực tế (ATA/ATD) do cảng công bố. Toàn bộ là dữ liệu thật từ [Digitraffic Marine](https://www.digitraffic.fi/en/marine-traffic/), không cần API key.
+
+## Tiến độ
+
+| Bước | Nội dung | Trạng thái |
+|---|---|---|
+| 1 | Thu dữ liệu gốc, đo chất lượng | Đã có script; đang thu 8 giờ đầu tiên |
+| 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Chưa làm |
+| 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Chưa làm |
+| 4 | Airflow + dbt đối soát mỗi đêm | Chưa làm |
+| 5 | Grafana, CI/CD | Chưa làm |
+
+## Luồng xử lý
+
+![Kiến trúc tổng thể](docs/img/kien-truc.svg)
+
+Nét liền là phần đã chạy được, nét đứt là phần dự kiến.
+
+1. **Nguồn AIS (MQTT):** tàu phát vị trí, tốc độ, trạng thái hành trình; Digitraffic đẩy từng tin về ngay.
+2. **Nguồn port-calls (REST):** danh sách lượt ghé cảng, có ETA/ETD (dự kiến) và ATA/ATD (thực tế). Tải lại mỗi 10 phút.
+3. **`survey.collect`:** nhận cả hai nguồn, gắn thời điểm nhận và lưu nguyên bản, không sửa nội dung.
+4. **`survey.report`:** đọc lại dữ liệu gốc để đếm tin, tàu, tin trễ/trùng/sai thứ tự và tỉ lệ khớp tàu giữa hai nguồn.
+5. **Dự kiến:** Spark lọc trùng, xử lý tin trễ và phát ra sự kiện neo/cập/rời. Sự kiện dùng để cảnh báo ngay, và mỗi đêm được so với ATA/ATD.
+
+### Bên trong bộ thu
+
+![Vòng đời kết nối của bộ thu](docs/img/bo-thu.svg)
+
+Digitraffic gửi đều topic `vessels-v2/status`, nên 60 giây im lặng nghĩa là kết nối đã treo. Mọi khoảng mất dữ liệu đều được ghi lại, để sau này không nhầm "không có tàu" với "không thu được".
+
+### Dữ liệu lưu ở đâu
+
+Mỗi lần thu là một thư mục `data/<thời_điểm_UTC>/` (không đưa lên GitHub):
+
+| File | Nội dung |
+|---|---|
+| `ais/*.ndjson.gz` | Mỗi dòng một tin: `recv_ts`, `topic` (chứa MMSI), `payload` gốc |
+| `port_calls/*.json.gz` | Phản hồi REST gốc của từng lần tải |
+| `reference/*.json.gz` | Danh sách tàu và cảng, tải một lần |
+| `gaps.ndjson` | Các khoảng mất dữ liệu: bắt đầu, kết thúc, lý do |
+| `events.ndjson`, `heartbeat.json`, `run.json` | Nhật ký, mốc còn sống gần nhất, cấu hình lần thu |
+
+## Chạy thử
+
+Cần Linux hoặc macOS và [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+.venv/bin/python -m survey.collect --minutes 5             # thu thử 5 phút
+.venv/bin/python -m survey.report data/<lần_thu>           # xem báo cáo
+
+.venv/bin/python -m survey.collect --hours 24              # thu 24 giờ, máy không được ngủ
+.venv/bin/python -m survey.collect --resume data/<lần_thu> # thu tiếp nếu bị ngắt
+```
+
+Kiểm tra code: `.venv/bin/ruff check .` và `.venv/bin/python -m pytest -q`.
+
+## Giới hạn của dữ liệu
+
+- Chỉ có tàu lớp A; tàu cá đã bị Digitraffic lọc bỏ.
+- ATA/ATD thường được nhập sau sự kiện, hay làm tròn và đôi khi sai, nên là mốc đối chiếu chứ không phải đáp án tuyệt đối.
+- Một số lượt ghé thiếu MMSI, phải ghép với AIS qua số IMO.
+- API `port-calls` v1 ngừng sau 01/07/2027, thay bằng `port-call/v2/visits`.
+
+## Cấu trúc
+
+```
+survey/      thu dữ liệu và báo cáo
+tests/       kiểm thử
+docs/        sơ đồ, tài liệu thiết kế
+.claude/     skill và hook cho Claude Code
+CLAUDE.md    quy tắc dự án cho Claude Code
+```
+
+## Nguồn dữ liệu
+
+Source: Fintraffic / digitraffic.fi, license [CC 4.0 BY](https://creativecommons.org/licenses/by/4.0/)
