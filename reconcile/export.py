@@ -26,10 +26,13 @@ def pick_runs(data: Path, since: datetime) -> list[Path]:
     out = []
     for p in sorted(data.glob("*/run.json")):
         meta = json.loads(p.read_text(encoding="utf-8"))
-        has_data = (all((p.parent / "reference" / f"{n}.json.gz").exists() for n in ("ports", "vessels"))
-                    and any((p.parent / "ais").glob("*.gz")))
-        if datetime.fromisoformat(meta["ends_at"]) > since and has_data:
-            out.append(p.parent)
+        if datetime.fromisoformat(meta["ends_at"]) <= since or not any((p.parent / "ais").glob("*.gz")):
+            continue
+        # rules.evaluate lấy danh sách tàu và cảng từ lần thu đầu tiên
+        if not out and not all((p.parent / "reference" / f"{n}.json.gz").exists() for n in ("ports", "vessels")):
+            print(f"Bỏ qua {p.parent.name}: thiếu danh sách tàu hoặc cảng")
+            continue
+        out.append(p.parent)
     return out
 
 

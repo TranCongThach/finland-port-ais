@@ -58,7 +58,12 @@ case "${1:-}" in
     done
     echo "Grafana không khởi động được, xem $HOME_DIR/grafana.log" >&2; exit 1 ;;
   stop)
-    if grafana_running; then kill "$(cat "$PID")"; rm "$PID"; fi
+    if grafana_running; then
+      kill "$(cat "$PID")"
+      for _ in $(seq 60); do grafana_running || break; sleep 0.5; done
+      if grafana_running; then echo "Grafana chưa dừng sau 30 giây" >&2; exit 1; fi
+      rm "$PID"
+    fi
     "$PG/bin/pg_ctl" -D "$PG_DATA" -m fast stop || true ;;
   status)
     "$PG/bin/pg_ctl" -D "$PG_DATA" status | head -1 || true

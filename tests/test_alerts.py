@@ -226,7 +226,13 @@ def test_corrected_call_does_not_return_to_the_wrong_ship():
     assert [m["type"] for m in r.route(3, "location", 1, raw_fix(3))] == ["fix"] and r.owner == {7: 2}
 
 
-def test_new_run_takes_the_call_off_its_previous_ship():
-    r = CallRouter({}, owner={7: 111})
-    assert [(m["type"], m["mmsi"]) for m in r.route(1, "port_call", None, raw_call(7, 10, mmsi=222))] == [
-        ("drop", 111), ("call", 222)]
+def test_new_run_moves_the_call_only_with_evidence():
+    """Lần thu trước đã gắn lượt ghé vào 222; bản ghi vẫn mang MMSI cũ 111."""
+    call = raw_call(7, 10, mmsi=111, imo=9)
+    r = CallRouter({}, owner={7: 222})
+    assert [(m["type"], m["mmsi"]) for m in r.route(1, "port_call", None, call)] == [("call", 222)]
+    assert [m["type"] for m in r.route(2, "metadata", 222, {"imo": 9})] == []
+    r = CallRouter({}, owner={7: 222})
+    r.route(1, "port_call", None, call)
+    assert [(m["type"], m["mmsi"]) for m in r.route(2, "location", 111, raw_fix(2))] == [
+        ("fix", 111), ("drop", 222), ("call", 111)]

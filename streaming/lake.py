@@ -87,13 +87,18 @@ def main():
     ap.add_argument("--count", action="store_true", help="chỉ in số dòng từng bảng")
     a = ap.parse_args()
     warehouse = a.warehouse or HOME / f"warehouse{a.suffix}"
-    # Checkpoint đi theo kho dữ liệu: kho mới mà dùng checkpoint cũ thì thiếu dữ liệu mà không báo lỗi
-    checkpoint = a.checkpoint or warehouse.with_name(f"{warehouse.name}-checkpoints")
+    # Kho riêng thì checkpoint riêng: kho mới mà dùng checkpoint cũ sẽ thiếu dữ liệu mà không báo lỗi
+    checkpoint = a.checkpoint or (warehouse.with_name(f"{warehouse.name}-checkpoints") if a.warehouse
+                                  else HOME / "checkpoints" / f"lake{a.suffix}")
     spark = lake_session(warehouse)
     spark.sparkContext.setLogLevel("ERROR")
     if not a.count:
         create_topics(a.bootstrap, a.suffix)
         create_tables(spark)
+        for name, *_ in TABLES.values():
+            if not (checkpoint / name).exists() and spark.table(f"{DB}.{name}").limit(1).count():
+                spark.stop()
+                ap.error(f"bảng {name} đã có dữ liệu nhưng không có checkpoint ở {checkpoint}; chạy tiếp sẽ ghi trùng")
         queries = start(spark, checkpoint, a.bootstrap, a.suffix, a.once)
         try:
             if a.once:

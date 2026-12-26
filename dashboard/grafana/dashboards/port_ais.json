@@ -303,7 +303,7 @@
    "id": 6,
    "type": "geomap",
    "title": "Tàu đang ở bến",
-   "description": "Sự kiện gần nhất của tàu là cập bến.",
+   "description": "Tàu có sự kiện gần nhất trong 7 ngày là cập bến. Tàu mất tín hiệu sau khi cập vẫn hiện ở đây.",
    "gridPos": {
     "x": 13,
     "y": 4,
@@ -378,7 +378,7 @@
      "format": "table",
      "rawQuery": true,
      "editorMode": "code",
-     "rawSql": "select lat, lon, coalesce(s.name, mmsi::text) as \"Tàu\", coalesce(p.name, locode, 'không rõ cảng') as \"Cảng\", event_time as \"Cập lúc\", case when start_known then '' else 'đã đậu sẵn khi bắt đầu thu' end as \"Ghi chú\" from (select distinct on (mmsi) * from events where event_time <= $__timeTo() order by mmsi, event_time desc) e left join ships s using (mmsi) left join ports p using (locode) where kind = 'berth'"
+     "rawSql": "select lat, lon, coalesce(s.name, mmsi::text) as \"Tàu\", coalesce(p.name, locode, 'không rõ cảng') as \"Cảng\", event_time as \"Cập lúc\", case when start_known then '' else 'đã đậu sẵn khi bắt đầu thu' end as \"Ghi chú\" from (select distinct on (mmsi) * from events where event_time between $__timeTo()::timestamptz - interval '7 days' and $__timeTo() order by mmsi, event_time desc) e left join ships s using (mmsi) left join ports p using (locode) where kind = 'berth'"
     }
    ]
   },

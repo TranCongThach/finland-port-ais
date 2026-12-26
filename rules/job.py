@@ -33,6 +33,7 @@ class CallRouter:
         self.ship_imo = {m: i for i, m in reference.items()}
         self.clock = 0.0                    # thời gian AIS mới nhất
         self.owner = dict(owner or {})      # portCallId -> MMSI đang giữ lượt ghé
+        self.restored = set(self.owner)     # lượt ghé còn theo lần thu trước, chưa có bằng chứng mới
         self.calls = {}                     # portCallId -> bản mới nhất
         self.by_imo = defaultdict(set)      # IMO -> {portCallId}, để gắn lại khi biết MMSI đúng
         self.by_mmsi = defaultdict(set)     # như trên, theo MMSI ghi trong lượt ghé
@@ -79,6 +80,11 @@ class CallRouter:
         call_id, mmsi = body["portCallId"], call_mmsi(body, self.live, self.reference, self.seen)
         out, t = [], self.clock or recv
         old = self.owner.pop(call_id, None)
+        if call_id in self.restored and mmsi != old:
+            if mmsi and (mmsi in self.seen or self.live.get(body.get("imoLloyds")) == mmsi):
+                self.restored.discard(call_id)
+            else:                            # chưa thấy tàu kia phát tin, có thể chỉ là MMSI cũ
+                mmsi = old
         if old and old != mmsi:              # trước đó gắn vào MMSI cũ của cùng con tàu
             out.append({"type": "drop", "mmsi": old, "t": t, "recv": recv, "call_id": call_id})
         if mmsi:

@@ -31,10 +31,10 @@ def database():
         db.execute(f"drop database {name} with (force)")
 
 
-def event(revision, event_time):
+def event(revision, event_time, config="a"):
     return {"event_id": "1-berth-100", "revision": revision, "stay_id": "1-berth-100", "mmsi": 1, "kind": "berth",
             "event_time": event_time, "detected_time": 300, "locode": "FIAAA", "area": None, "lat": 60.0, "lon": 25.0,
-            "start_known": True, "experimental": False}
+            "start_known": True, "experimental": False, "config_hash": config}
 
 
 def test_duplicates_and_old_revisions_do_not_change_the_table(database, tmp_path):
@@ -54,6 +54,12 @@ def test_duplicates_and_old_revisions_do_not_change_the_table(database, tmp_path
     with psycopg.connect(database) as db:
         assert db.execute("select revision, extract(epoch from event_time)::int from events").fetchall() == [(1, 200)]
         assert db.execute("select sum(next_offset) from kafka_offsets").fetchone() == (5,)
+        db.execute("update kafka_offsets set next_offset = 99 where topic like 'vessel.events%'")   # topic bị tạo lại
+        db.commit()
+        load(event(0, 300, "b"))                                  # quy tắc mới thay kết quả của quy tắc cũ
+        assert db.execute("select revision, extract(epoch from event_time)::int from events").fetchall() == [(0, 300)]
+    with pytest.raises(SystemExit):
+        serve(database, BOOTSTRAP, ".khac", None, tmp_path / "none.duckdb", once=True)
 
 
 def test_every_dashboard_query_runs():

@@ -18,6 +18,13 @@ case "${1:-}" in
     uv pip install --python "$VENV/bin/python" "apache-airflow==3.4.1" --constraint \
       https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.13.txt ;;
   once) airflow db migrate > /dev/null; airflow dags test doi_soat_moi_dem ;;
-  start) exec airflow standalone ;;
+  start)
+    # Không dùng "airflow standalone" vì lệnh đó mở cổng xem log ra mọi mạng; ở đây log đọc thẳng từ file
+    airflow db migrate > /dev/null
+    trap 'trap - INT TERM EXIT; kill $(jobs -p) 2> /dev/null; wait' INT TERM EXIT
+    airflow api-server --host 127.0.0.1 --port 8080 & airflow scheduler --skip-serve-logs & airflow dag-processor &
+    echo "Mở http://127.0.0.1:8080, tài khoản admin, mật khẩu ở $AIRFLOW_HOME/simple_auth_manager_passwords.json.generated"
+    echo "Ctrl-C để dừng"
+    wait -n ;;
   *) echo "Dùng: $0 install | once | start" >&2; exit 2 ;;
 esac

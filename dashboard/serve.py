@@ -3,11 +3,13 @@
     .venv/bin/python -m dashboard.serve --reference data/<lần_thu>/reference [--once]
 
 Offset Kafka được lưu cùng giao dịch với dữ liệu, nên bị ngắt lúc nào cũng không mất và không lặp.
-Mỗi cơ sở dữ liệu chỉ dùng cho một --suffix.
+Mỗi cơ sở dữ liệu chỉ chứa một --suffix; đổi hậu tố thì thêm --reset để xóa phần đã nạp.
+Đổi quy tắc hay ngưỡng (config_hash khác) thì sự kiện của bản cũ bị bỏ khỏi dashboard, bản đầy đủ vẫn còn trong Iceberg.
 """
 import argparse
 import json
 import os
+import time
 from pathlib import Path
 
 import psycopg
@@ -25,7 +27,8 @@ QUALITY = ("day", "kind", "experimental", "hits", "missed", "excluded", "extra",
 EVENT_SQL = """
     insert into events values (%(event_id)s, %(revision)s, %(stay_id)s, %(mmsi)s, %(kind)s,
         to_timestamp(%(event_time)s), to_timestamp(%(detected_time)s),
-        %(locode)s, %(area)s, %(lat)s, %(lon)s, %(start_known)s, %(experimental)s)
+        %(locode)s, %(area)s, %(lat)s, %(lon)s, %(start_known)s, %(experimental)s,
+        %(config_hash)s)
     on conflict (event_id) do update set revision = excluded.revision, stay_id = excluded.stay_id,
         event_time = excluded.event_time, detected_time = excluded.detected_time, locode = excluded.locode,
         area = excluded.area, lat = excluded.lat, lon = excluded.lon, start_known = excluded.start_known
@@ -64,27 +67,50 @@ def load_quality(db, path: Path) -> bool:
 
 def start_offset(db, consumer, topic: str) -> int:
     """Tiếp từ offset đã lưu; phần đã bị Kafka xóa vì hết hạn thì bỏ qua."""
-    low, _ = offsets(consumer, topic)
+    low, end = offsets(consumer, topic)
     row = db.execute("select next_offset from kafka_offsets where topic = %s", [topic]).fetchone()
+    if row and row[0] > end:
+        print(f"{topic} đã được tạo lại, đọc từ đầu")
+        return low
     return max(low, row[0] if row else 0)
+
+
+def claim(db, suffix: str, reset: bool):
+    """Không cho dữ liệu chạy thử lẫn vào dữ liệu thật."""
+    with db.transaction():
+        if reset:
+            db.execute("truncate source, kafka_offsets, events, alerts")
+        row = db.execute("select suffix from source").fetchone()
+        if row and row[0] != suffix:
+            raise SystemExit(f"Dashboard đang chứa dữ liệu của hậu tố '{row[0]}'; "
+                             f"thêm --reset để thay bằng '{suffix}'.")
+        if not row:
+            db.execute("insert into source values (%s)", [suffix])
 
 
 def store(db, messages: list):
     """Một lô tin từ Kafka và offset của chúng, trong cùng một giao dịch."""
     with db.transaction(), db.cursor() as c:
         for m in messages:
-            c.execute(EVENT_SQL if m.topic().startswith(EVENTS) else ALERT_SQL, json.loads(m.value()))
+            row = json.loads(m.value())
+            if m.topic().startswith(EVENTS):
+                c.execute("delete from events where config_hash <> %(config_hash)s", row)
+                c.execute(EVENT_SQL, row)
+            else:
+                c.execute(ALERT_SQL, row)
         for topic, at in {m.topic(): m.offset() + 1 for m in messages}.items():
             c.execute("insert into kafka_offsets values (%s, %s) on conflict (topic) do update "
                       "set next_offset = excluded.next_offset", [topic, at])
 
 
-def serve(dsn: str, bootstrap: str, suffix: str, reference: Path | None, quality: Path, once: bool):
+def serve(dsn: str, bootstrap: str, suffix: str, reference: Path | None, quality: Path, once: bool,
+          reset: bool = False):
     create_topics(bootstrap, suffix)
     topics, quality_at = [EVENTS + suffix, ALERTS + suffix], None
     k = Consumer({"bootstrap.servers": bootstrap, "group.id": "dashboard", "enable.auto.commit": False})
     with psycopg.connect(dsn, autocommit=True) as db:
         db.execute(SCHEMA.read_text(encoding="utf-8"))
+        claim(db, suffix, reset)
         if reference:
             load_names(db, reference)
         ends = {t: offsets(k, t)[1] for t in topics}
@@ -92,10 +118,10 @@ def serve(dsn: str, bootstrap: str, suffix: str, reference: Path | None, quality
         k.assign([TopicPartition(t, 0, at[t]) for t in topics])
         try:
             while True:
-                if quality.exists() and quality.stat().st_mtime != quality_at:
-                    mtime = quality.stat().st_mtime
-                    if load_quality(db, quality):
-                        quality_at = mtime
+                mtime = quality.stat().st_mtime if quality.exists() else None
+                # Chờ file yên một lúc để không giành khóa với dbt đang chạy
+                if mtime != quality_at and (once or time.time() - mtime > 15) and load_quality(db, quality):
+                    quality_at = mtime
                 messages = k.consume(500, timeout=1 if once else 5)
                 if bad := [m.error() for m in messages if m.error()]:
                     raise RuntimeError(f"Kafka báo lỗi: {bad[0]}")
@@ -118,9 +144,10 @@ def main():
     ap.add_argument("--bootstrap", default=BOOTSTRAP)
     ap.add_argument("--suffix", default="")
     ap.add_argument("--once", action="store_true", help="nạp hết tin đang có rồi dừng")
+    ap.add_argument("--reset", action="store_true", help="xóa sự kiện, cảnh báo đã nạp vào PostgreSQL rồi nạp lại")
     a = ap.parse_args()
     try:
-        print("Số dòng:", serve(a.dsn, a.bootstrap, a.suffix, a.reference, a.quality, a.once))
+        print("Số dòng:", serve(a.dsn, a.bootstrap, a.suffix, a.reference, a.quality, a.once, a.reset))
     except KeyboardInterrupt:
         pass
 

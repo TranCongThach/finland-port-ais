@@ -1,10 +1,12 @@
+create table if not exists source (suffix text not null);          -- một dòng: hậu tố topic đang nạp
 create table if not exists kafka_offsets (topic text primary key, next_offset bigint not null);
 create table if not exists ships (mmsi bigint primary key, name text, ship_type int);
 create table if not exists ports (locode text primary key, name text);
 create table if not exists events (
     event_id text primary key, revision int not null, stay_id text, mmsi bigint not null, kind text not null,
     event_time timestamptz not null, detected_time timestamptz not null, locode text, area text,
-    lat double precision, lon double precision, start_known boolean not null, experimental boolean not null
+    lat double precision, lon double precision, start_known boolean not null, experimental boolean not null,
+    config_hash text not null
 );
 create index if not exists events_time on events (event_time);
 create index if not exists events_ship on events (mmsi, event_time desc);

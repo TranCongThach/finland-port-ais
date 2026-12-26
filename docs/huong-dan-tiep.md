@@ -82,7 +82,7 @@ Nhìn trước hết vào ba con số: tỷ lệ `đúng / (đúng + bỏ sót)`
 |---|---|---|
 | 1 | Sao lưu `data/` | `diff -r` báo khớp hết |
 | 2 | Thu 24 giờ ngày thường, đo quy tắc | điền xong bảng ở mục 1, ghi số thật vào README |
-| 3 | Chạy trực tiếp cả luồng trong 24 giờ đó | `streaming.check` trên lần thu mới: không thiếu, không thừa sự kiện |
+| 3 | Chạy trực tiếp cả luồng trong 24 giờ đó (lệnh ở mục 3) | `streaming.check` trên lần thu mới: không thiếu, không thừa sự kiện |
 | 4 | Bật đối soát mỗi đêm: `reconcile/airflow-local.sh start`, mở http://127.0.0.1:8080 và bật DAG `doi_soat_moi_dem`; máy phải mở lúc 02:00 UTC (9 giờ sáng Việt Nam) | lần chạy theo lịch có dấu xanh |
 | 5 | Dọn Iceberg mỗi đêm: gộp file nhỏ, xóa snapshot cũ | số file không tăng mãi |
 
@@ -102,12 +102,36 @@ Các lệnh ở mục "Chạy cả luồng streaming" trong [README](../README.m
 
 - Dữ liệu Kafka, checkpoint và Iceberg nằm ở `~/.cache/finland-port-ais`. **Đừng xóa khi job đang chạy.**
 - `--suffix .thu` tách lần chạy thử khỏi dữ liệu thật. Muốn thử lại từ đầu thì đổi sang hậu tố khác.
+- Xóa hay đổi tên thư mục checkpoint thì `streaming.lake` dừng và báo lỗi, vì chạy tiếp sẽ ghi trùng.
 - Bộ đẩy chỉ tiếp chỗ cũ khi có `--follow`. Không có `--follow` thì chạy hai lần là gửi hai lần.
 - `streaming.check` có thể thiếu cảnh báo nếu `--max-offsets` lớn. Thiếu **sự kiện** mới là lỗi.
 - Đổi ngưỡng trong `Config` hoặc `AlertConfig` thì job báo lỗi và dừng: phải chạy lại với checkpoint mới.
 - Dừng dịch vụ: `streaming/kafka-local.sh stop` và `dashboard/local.sh stop`. Khởi động lại máy thì phải `start` lại.
 - Dashboard mặc định xem 24 giờ gần nhất. Xem dữ liệu cũ thì đổi khoảng thời gian ở góc trên bên phải.
 - Muốn làm sạch dashboard: dừng dịch vụ rồi xóa `~/.cache/finland-port-ais/pg-data`; dữ liệu nạp lại được từ Kafka.
+
+### Chạy trực tiếp trong lúc thu 24 giờ
+Bật bộ thu trước (mục 1), đợi vài phút, rồi mở mỗi lệnh `.venv/bin/python` dưới đây ở một cửa sổ. Hậu tố `.24h` là mới nên không lẫn với các lần chạy thử; lần sau dùng hậu tố khác.
+
+```bash
+uv sync --all-groups
+streaming/kafka-local.sh start
+dashboard/local.sh start
+
+.venv/bin/python -m streaming.publish data/<lần_thu> --follow --suffix .24h
+.venv/bin/python -m streaming.detect --ports data/<lần_thu>/reference/ports.json.gz --suffix .24h --max-offsets 2500
+.venv/bin/python -m streaming.lake --suffix .24h
+.venv/bin/python -m dashboard.serve --reference data/<lần_thu>/reference --suffix .24h --reset
+```
+
+Lệnh nào bị ngắt thì chạy lại đúng lệnh đó, trừ `dashboard.serve` thì bỏ `--reset`. Thu xong, đợi `streaming.publish` tự dừng rồi thêm hai phút, sau đó:
+
+```bash
+.venv/bin/python -m streaming.check data/<lần_thu> --suffix .24h      # thiếu 0, thừa 0 sự kiện là đạt
+.venv/bin/python -m streaming.lake --suffix .24h --count
+```
+
+Bấm Ctrl-C để dừng ba lệnh còn lại. Cách này mới được thử 15 phút, chưa thử 24 giờ.
 
 ### Dùng Docker (chưa chạy thử trên máy này)
 `compose.yml` đã được thử trên GitHub Actions. Cách cài theo tài liệu [Docker cho Ubuntu](https://docs.docker.com/engine/install/ubuntu/) và [thư mục dữ liệu Docker](https://docs.docker.com/engine/daemon/). Nếu khác với tài liệu hiện hành thì làm theo tài liệu.
@@ -158,6 +182,7 @@ Dừng bản không dùng Docker trước, vì cả hai dùng chung cổng 9092,
 ```bash
 streaming/kafka-local.sh stop; dashboard/local.sh stop
 sudo docker compose up -d --wait
+streaming/kafka-local.sh install  # chỉ để có Java 17 cho Spark, không cần start
 sudo docker compose down          # dừng, giữ dữ liệu; thêm -v là xóa hết
 ```
 
@@ -168,10 +193,12 @@ Spark 4.1.4, Iceberg 1.12.0, Kafka 4.3.2, Java 17: đã chạy được cùng nh
 
 ## 4. Câu hỏi phỏng vấn hay gặp
 
+Các phép thử dưới đây do Claude chạy. **Hãy tự chạy lại trước khi phỏng vấn**, ít nhất là phát lại, `streaming.check` và `kill -9` job Spark, để kể được điều chính mình thấy.
+
 Nói đúng phần đã làm. Với phần chưa làm, nói "đã thiết kế, chưa xây".
 
 **Dự án làm gì?**
-Nhận tín hiệu AIS trực tiếp của tàu quanh Phần Lan, nhận ra tàu cập và rời cảng sau khoảng 2 phút, rồi so với giờ thực tế do cảng và đại lý ghi. Dữ liệu đi qua Kafka, Spark Structured Streaming rồi vào Iceberg, chạy trên một máy. Airflow và dbt so lại với ATA/ATD, Grafana để xem. Tôi mới chạy trực tiếp 15 phút và phát lại 10 giờ, chưa chạy liên tục nhiều ngày.
+Nhận tín hiệu AIS trực tiếp của tàu quanh Phần Lan, nhận ra tàu cập và rời cảng sau khoảng 2 phút, rồi so với giờ thực tế do cảng và đại lý ghi. Dữ liệu đi qua Kafka, Spark Structured Streaming rồi vào Iceberg, chạy trên một máy. Airflow và dbt so lại với ATA/ATD (mới chạy thử, chưa bật lịch hằng đêm), Grafana để xem. Hệ thống mới chạy trực tiếp 15 phút và phát lại 10 giờ, chưa chạy liên tục nhiều ngày.
 
 **Kết quả ra sao?**
 Trên 10 giờ dữ liệu, 957.747 tin: tìm được 13/13 lần cập và 14/14 lần rời quan sát được; 9/13 lần cập và 14/14 lần rời lệch không quá 5 phút. Nói luôn hạn chế: ngưỡng được chọn trên chính dữ liệu đó, mẫu nhỏ, lại vào đêm Giáng sinh. *(Có số đo mới thì thay vào đây.)*
@@ -183,7 +210,7 @@ Vì thuyền viên nhập tay và hay quên: 83/111 lần dừng ổn định kh
 Dữ liệu thật không như tài liệu. MMSI trong port-calls đã cũ ở 22 tàu; ghép theo IMO thì tỷ lệ khớp tàu nằm cảng tăng từ 54/64 lên 63/63. Có 10 tàu báo vị trí ở cùng một điểm trong đất liền, giống nhiễu GPS.
 
 **Đánh giá thế nào cho khách quan?**
-Lúc đầu tôi chọn lần dừng gần mốc nhất, cách này luôn tìm được gì đó. Tôi đổi sang chạy trọn bộ quy tắc rồi ghép một-một, đếm cả bỏ sót và phần thừa. Kết quả rời neo xấu đi từ 4 và 37 phút thành 52 và 41 phút, và tôi giữ con số xấu.
+Bản đầu chọn lần dừng gần mốc nhất, cách này luôn tìm được gì đó. Sau đó đổi sang chạy trọn bộ quy tắc rồi ghép một-một, đếm cả bỏ sót và phần thừa. Kết quả rời neo xấu đi từ 4 và 37 phút thành 52 và 41 phút, và tài liệu giữ con số xấu.
 
 **ATA/ATD có phải đáp án đúng không?**
 Không. Nó được nhập tay, hay làm tròn 5 phút và nhập muộn. Có tàu đã nằm yên ở bến hơn 30 phút trước giờ ATA. Đó là mốc đối chiếu.
@@ -192,28 +219,28 @@ Không. Nó được nhập tay, hay làm tròn 5 phút và nhập muộn. Có t
 Một mốc là lúc việc xảy ra, dùng để so với ATA/ATD. Một mốc là lúc hệ thống biết, dùng để đo cảnh báo chậm bao lâu. Gộp làm một thì sẽ tưởng hệ thống nhanh hơn thực tế.
 
 **Tin tới trễ hoặc sai thứ tự thì sao?**
-Trong mỗi batch thì sắp theo thời gian. Tin trễ qua batch thì không dùng cho sự kiện trực tiếp nhưng vẫn được lưu và đếm; thiết kế có bước tính lại mỗi đêm. Tôi không giữ tin lại để chờ, vì đo được 0 tin sai thứ tự và trễ nhất là 27 giây.
+Trong mỗi batch thì sắp theo thời gian. Tin trễ qua batch thì không dùng cho sự kiện trực tiếp nhưng vẫn được lưu và đếm; đối soát mỗi đêm tính lại từ dữ liệu gốc. Tôi không giữ tin lại để chờ, vì đo được 0 tin sai thứ tự và trễ nhất là 27 giây.
 
 **Đã gửi sự kiện rồi mà phát hiện sai thì sao?**
 Sự kiện có `event_id` cố định và `revision` tăng dần. Đính chính giữ nguyên mã, nơi nhận lấy bản có `revision` lớn nhất và không báo lại lần hai.
 
 **Làm sao đảm bảo không trùng, không mất?**
-Spark nhớ offset và trạng thái trong checkpoint, ghi ra Kafka ít nhất một lần, nơi nhận bỏ trùng theo `(event_id, revision)`. Tôi đã `kill -9` job 4 lần đúng lúc batch đang ghi dở: 19 sự kiện bị gửi lặp, nhưng sau khi bỏ trùng thì đủ 885/885, không thiếu và không sai.
+Spark nhớ offset và trạng thái trong checkpoint, ghi ra Kafka ít nhất một lần, nơi nhận bỏ trùng theo `(event_id, revision)`. Trong dự án, job bị `kill -9` 4 lần đúng lúc batch đang ghi dở: 19 sự kiện bị gửi lặp, nhưng sau khi bỏ trùng thì đủ 885/885, không thiếu và không sai.
 
 **Tàu mất tín hiệu thì cảnh báo trễ hoạt động thế nào?**
-Giờ hẹn chạy theo thời gian dữ liệu, do mọi tàu cùng đẩy, nên tàu im lặng vẫn tới hạn và được ghi là "mất tín hiệu". Nếu cả nguồn mất thì thời gian đứng yên, không có cảnh báo sai hàng loạt. Có một lỗi tôi từng mắc ở đây: lượt ghé mang giờ nhận nên vẫn đẩy thời gian đi khi AIS mất; đã sửa để chỉ tin AIS mới đẩy thời gian.
+Giờ hẹn chạy theo thời gian dữ liệu, do mọi tàu cùng đẩy, nên tàu im lặng vẫn tới hạn và được ghi là "mất tín hiệu". Nếu cả nguồn mất thì thời gian đứng yên, không có cảnh báo sai hàng loạt. Dự án từng có một lỗi ở đây: lượt ghé mang giờ nhận nên vẫn đẩy thời gian đi khi AIS mất; đã sửa để chỉ tin AIS mới đẩy thời gian.
 
 **29 tin mỗi giây thì cần gì Kafka và Spark?**
 Nói thẳng: với lưu lượng này một chương trình Python là đủ. Tôi chọn Kafka và Spark để học và trình bày xử lý luồng có trạng thái. Quy tắc được viết tách khỏi Spark, nên có thể chạy theo cách nào cũng được, và nhờ vậy tôi so được hai bản với nhau.
 
 **Làm sao biết job Spark đúng?**
-Tôi phát lại 10 giờ dữ liệu thật qua Kafka và so từng trường của 885 bản ghi với bản Python thuần: trùng hết. Điều này chỉ chứng minh Spark tính giống bản Python; quy tắc đúng hay không thì phải so với ATA/ATD.
+Phát lại 10 giờ dữ liệu thật qua Kafka rồi so từng trường của 885 bản ghi với bản Python thuần: trùng hết. Điều này chỉ chứng minh Spark tính giống bản Python; quy tắc đúng hay không thì phải so với ATA/ATD.
 
 **Vì sao chỉ một phân vùng Kafka?**
 Vì watermark tính chung cho cả job. Nếu tách nhiều phân vùng thì khi đọc bù, phân vùng chạy nhanh làm tin của phân vùng chậm thành trễ và bị bỏ. 29 tin/giây thì một phân vùng là đủ.
 
 **Claude đã làm phần nào?**
-Trả lời thật: dùng Claude Code để viết phần lớn mã và tài liệu; mình chọn đề tài, nguồn dữ liệu, ràng buộc và duyệt hướng thiết kế. Vì vậy trước khi phỏng vấn hãy đọc kỹ `rules/detector.py` và tự giải thích được từng bước.
+Trả lời thật: dùng Claude Code để viết phần lớn mã và tài liệu; đề tài và nguồn dữ liệu cũng do Claude đề xuất; mình đặt yêu cầu (chỉ dùng dữ liệu thật, phạm vi, các bước) và duyệt hướng làm. Vì vậy trước khi phỏng vấn hãy đọc kỹ `rules/detector.py` và tự giải thích được từng bước.
 
 ## 5. Tìm gì ở đâu
 

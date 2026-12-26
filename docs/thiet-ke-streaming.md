@@ -1,6 +1,6 @@
 # Thiết kế phần streaming
 
-**Trạng thái:** Kafka, job Spark và phần ghi Iceberg đã chạy trên dữ liệu thật (`streaming/`, kết quả ở mục 11). Đối soát mỗi đêm (`reconcile/`), PostgreSQL và Grafana (`dashboard/`) cũng đã chạy. Lý do lựa chọn ở mục 11–16 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
+**Trạng thái:** Kafka, job Spark và phần ghi Iceberg đã chạy trên dữ liệu thật (`streaming/`, kết quả ở mục 11). Đối soát mỗi đêm (`reconcile/`), PostgreSQL và Grafana (`dashboard/`) cũng đã chạy. Lý do lựa chọn ở mục 11–17 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
 
 ![Luồng streaming](img/streaming.svg)
 
@@ -26,9 +26,8 @@
 | `vessel.events` | `event_id` | sự kiện và đính chính | 30 ngày |
 | `vessel.alerts` | `alert_id` | cảnh báo | 30 ngày |
 | `vessel.metrics` | MMSI hoặc `job` | số tin trễ | 7 ngày |
-| `vessel.owners` | `portCallId` | MMSI đang giữ lượt ghé, để lần thu sau gỡ khỏi tàu cũ | bản mới nhất |
 
-- **Một topic đầu vào, một phân vùng**, thay cho `ais.location` và `portcalls` tách riêng như bản nháp. Vị trí và lượt ghé phải giữ đúng thứ tự với nhau: khi đọc bù, topic nào chạy trước sẽ đẩy watermark lên và làm tin của topic kia thành trễ. Một phân vùng đủ cho 29 tin/giây; job đã đọc được hơn 30.000 tin/giây khi phát lại.
+- **Một topic đầu vào, một phân vùng**, thay cho `ais.location` và `portcalls` tách riêng như bản nháp. Vị trí và lượt ghé phải giữ đúng thứ tự với nhau: khi đọc bù, topic nào chạy trước sẽ đẩy watermark lên và làm tin của topic kia thành trễ. Một phân vùng đủ cho 29 tin/giây.
 - **Ghép IMO sang MMSI làm trước Kafka** (`CallRouter`), vì ở đó thấy mọi tàu. Lượt ghé không rõ tàu được đếm.
 - Bộ đẩy đọc theo file gốc đang được ghi (`--follow`), nên bản gốc luôn có trước. Đổi lại, dữ liệu vào Kafka chậm thêm khoảng 10 giây.
 - Bộ đẩy bị ngắt rồi chạy lại thì đọc tin cuối trong Kafka và tiếp từ đó.
@@ -39,7 +38,7 @@
 
 1. Trong mỗi micro-batch, sắp tin của một tàu theo `(time, offset Kafka)` rồi mới đưa vào `feed()`. Cùng `time` thì offset lớn hơn đến sau và thay tin trước, đúng với quy tắc hiện có.
 2. Tin tới muộn, sang batch sau và có `time` nhỏ hơn tin đã xử lý, thì **không** dùng cho sự kiện trực tiếp. Tin đó vẫn nằm trong bảng gốc và được đếm ở chỉ số `late_fixes`.
-3. Mỗi đêm tính lại từ bảng gốc với thứ tự đầy đủ. Khác biệt so với kết quả trực tiếp được ghi vào bảng đối soát.
+3. Mỗi đêm tính lại từ `data/` với thứ tự đầy đủ rồi so với ATA/ATD (mục 9). Chưa có bước tự so kết quả này với kết quả trực tiếp; muốn so thì chạy `streaming.check`.
 
 Trong 957.747 tin đã thu không có tin nào sai thứ tự và tin trễ nhất là 27 giây, nên không cần giữ tin lại để chờ. Chờ sẽ làm mọi cảnh báo chậm đi chỉ để phòng một việc chưa từng thấy. Nếu `late_fixes` vượt 0,1% thì xem lại (tạm thời).
 
@@ -142,7 +141,7 @@ Cả 5 đều hợp với dữ liệu, nhưng mẫu quá nhỏ và chưa đếm 
 Chưa có: bảng sự kiện mới nhất, và bảng port-calls theo từng lần tải.
 
 - Iceberg khuyên khoảng ghi tối thiểu 1 phút, nên job ghi bảng chạy **tách** khỏi job phát hiện (10 giây một lần, tạm thời). Cảnh báo không phải chờ Iceberg.
-- Chỉ ghi thêm để tránh `MERGE` trong luồng. Kết quả luồng đọc từ Kafka có thể trùng, nên dbt bỏ trùng theo `(event_id, revision)`.
+- Chỉ ghi thêm để tránh `MERGE` trong luồng. Kết quả luồng đọc từ Kafka có thể trùng, nên khi đọc phải bỏ trùng theo `(event_id, revision)`; `streaming.lake` có sẵn hàm `latest_events()`. dbt không đọc Iceberg.
 - Chưa làm: mỗi đêm gộp file nhỏ và xóa snapshot cũ. Ghi mỗi phút sẽ sinh nhiều file nhỏ.
 - Catalog hiện là kiểu thư mục, đủ cho một máy. Khi có Airflow cùng ghi thì chuyển sang JDBC trên PostgreSQL. Grafana đọc PostgreSQL: `dashboard.serve` chép sự kiện và cảnh báo từ Kafka, lưu offset trong cùng giao dịch với dữ liệu nên bị ngắt không mất và không lặp; kết quả đối soát được chép lại mỗi khi dbt dựng xong.
 - `port_ais.input` giữ mọi thay đổi của lượt ghé để tính được **"lúc đó hệ thống biết gì"**. Đây là cách sửa hạn chế của lần đánh giá hiện tại, vốn dùng bản port-calls tải sau.
@@ -179,7 +178,7 @@ RAM là **ước lượng**, trừ khi ghi khác. Bộ phiên bản Kafka, Spark
 | Job Spark | xong | 885/885 bản ghi sự kiện trùng khớp từng trường với bản Python; 0 tin trễ |
 | Cảnh báo | xong | 5/5 với batch 2.500 tin; 4/5 với 6.000 và 3/5 với 40.000, do đọc bù (mục 7) |
 | `kill -9` 4 lần giữa batch | xong | 19 sự kiện gửi lặp; bỏ trùng theo mã thì không thiếu, không thừa |
-| Ghi Iceberg | xong | 968.560 dòng, bằng số tin trong Kafka; chạy lại không ghi trùng |
+| Ghi Iceberg | xong | 968.560 dòng, bằng số tin trong Kafka: 957.747 tin vị trí và 10.813 tin lượt ghé; chạy lại không ghi trùng |
 | Chạy trực tiếp 15 phút, 26/12 | xong | 24.844 tin, `kill -9` bộ đẩy giữa chừng: không thiếu, không lặp; đủ 262 sự kiện. Từ lúc quy tắc đủ dữ liệu tới lúc sự kiện có trong Kafka: trung vị 17 giây, p95 21 giây |
 | Airflow và dbt | xong, chưa bật lịch | 9/9 kiểm tra dbt đạt; ngày 25/12: cập 13/13, rời 14/14 |
 | Grafana | xong | 865 sự kiện, 5 cảnh báo; nạp lặp không làm đổi bảng |

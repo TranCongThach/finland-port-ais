@@ -5,3 +5,6 @@ port_ais:
       type: duckdb
       path: "{{ env_var('RECONCILE_DB', 'work/reconcile/port_ais.duckdb') }}"
       threads: 2
+      retries:                      # dashboard.serve có thể đang mở file để đọc
+        connect_attempts: 5
+        retryable_exceptions: [IOException]

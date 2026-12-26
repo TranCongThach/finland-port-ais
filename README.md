@@ -2,14 +2,25 @@
 
 Nhận biết tàu **thả neo, cập cảng và rời cảng** từ tín hiệu AIS trực tiếp, cảnh báo khi tàu trễ, rồi mỗi đêm đối soát với giờ đến và giờ rời thực tế (ATA/ATD) do cảng công bố. Toàn bộ là dữ liệu thật từ [Digitraffic Marine](https://www.digitraffic.fi/en/marine-traffic/), không cần API key.
 
+## Kết quả
+
+So sự kiện do quy tắc tìm ra với ATA/ATD, trên 10 giờ dữ liệu thật đêm 25/12/2026:
+
+| | Tìm được | Lệch không quá 5 phút | Thừa ở cảng, tàu có trong port-calls |
+|---|---|---|---|
+| Cập bến | 13/13 | 9 | 5 |
+| Rời bến | 14/14 | 14 | 6 |
+
+Chỉ tính các mốc có đủ dữ liệu AIS để quan sát. Mẫu còn nhỏ, lại vào đêm Giáng sinh, và **ngưỡng được chọn trên chính dữ liệu này**, nên số thật có thể kém hơn. Cách đo và phần rời neo (kém hơn) ở [docs/thiet-ke.md](docs/thiet-ke.md).
+
 ## Tiến độ
 
 | Bước | Nội dung | Trạng thái |
 |---|---|---|
 | 1 | Thu dữ liệu gốc, đo chất lượng | Xong: 10 giờ, 957.747 tin vị trí, 683 tàu, 0 lần mất kết nối |
 | 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Có bản Python thuần và [thiết kế](docs/thiet-ke.md), [lý do lựa chọn](docs/quyet-dinh.md); ngưỡng còn tạm thời, cần đo trên dữ liệu mới |
-| 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Chạy được trên một máy, xem [thiết kế và kết quả](docs/thiet-ke-streaming.md): phát lại 10 giờ dữ liệu thật, Spark cho 885/885 bản ghi trùng khớp với bản Python, kể cả khi bị tắt ngang |
-| 4 | Airflow + dbt đối soát mỗi đêm | Chạy được trên một máy: `reconcile/`, bảng `daily_quality` cho ngày 25/12 khớp với kết quả đo tay. Chưa bật lịch chạy hằng đêm |
+| 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Chạy được trên một máy, xem [thiết kế và kết quả](docs/thiet-ke-streaming.md): phát lại 10 giờ dữ liệu thật, Spark cho 885/885 bản ghi trùng khớp với bản Python; bị tắt ngang thì vẫn đủ sau khi bỏ trùng theo mã. Số này cho thấy Spark tính đúng như bản Python, không phải độ chính xác của quy tắc |
+| 4 | Airflow + dbt đối soát mỗi đêm | Chạy được trên một máy: `reconcile/`, bảng `daily_quality` cho ngày 25/12 khớp với `rules.evaluate`. Đã chạy thử qua Airflow, chưa bật lịch hằng đêm |
 | 5 | CI trên GitHub Actions | Xong: ruff, pytest, và một lượt Kafka + Spark thật với dữ liệu giả |
 | 6 | Grafana | Xong: `dashboard/` |
 
@@ -61,7 +72,7 @@ Mỗi lần thu là một thư mục `data/<thời_điểm_UTC>/` (không đưa 
 
 ## Chạy thử
 
-Cần Linux hoặc macOS và [uv](https://docs.astral.sh/uv/).
+Cần Linux hoặc macOS và [uv](https://docs.astral.sh/uv/). Kho mã không kèm dữ liệu, nên phải thu trước; `<lần_thu>` là tên thư mục vừa được tạo trong `data/`, ví dụ `20261225T155703Z`.
 
 ```bash
 uv sync
@@ -78,7 +89,7 @@ uv sync
 
 ### Chạy cả luồng streaming
 
-Cần thêm khoảng 6 GB RAM và 1,5 GB đĩa. Có Docker thì dùng `docker compose up -d --wait` thay cho các lệnh `kafka-local.sh` và `dashboard/local.sh`.
+Cần khoảng 6 GB RAM còn trống và 6 GB đĩa, tính cả thư viện và dashboard. Có Docker thì dùng `docker compose up -d --wait` thay cho các lệnh `start` của `kafka-local.sh` và `dashboard/local.sh`. Spark vẫn chạy ngoài Docker và cần Java 17: đặt `JAVA_HOME`, hoặc cứ chạy `streaming/kafka-local.sh install`.
 
 ```bash
 uv sync --all-groups
@@ -101,7 +112,7 @@ streaming/kafka-local.sh start
 ```bash
 dashboard/local.sh install                                 # tải PostgreSQL và Grafana vào ~/.cache
 dashboard/local.sh start                                   # http://127.0.0.1:3000
-.venv/bin/python -m dashboard.serve --reference data/<lần_thu>/reference   # thêm --suffix .thu nếu xem bản chạy thử
+.venv/bin/python -m dashboard.serve --reference data/<lần_thu>/reference   # xem bản chạy thử: thêm --suffix .thu --reset
 ```
 
 ### Đối soát mỗi đêm

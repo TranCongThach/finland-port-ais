@@ -10,51 +10,41 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from confluent_kafka import Consumer, KafkaError, Producer, TopicPartition
+from confluent_kafka import Consumer, Producer, TopicPartition
 
 from rules.job import CallRouter
 from rules.replay import load_reference, merged
 from streaming.follow import follow
-from streaming.topics import BOOTSTRAP, INPUT, OWNERS, create_topics, offsets
+from streaming.topics import BOOTSTRAP, INPUT, create_topics, offsets
 
 
-def already_sent(topic: str, bootstrap: str) -> tuple[int, Counter]:
-    """(giờ nhận mới nhất trong topic, các tin có đúng giờ đó). Topic trống thì (-1, rỗng)."""
+def read_sent(topic: str, bootstrap: str) -> tuple[float, Counter, dict]:
+    """Đọc lại những gì đã gửi: (giờ nhận mới nhất, các tin có đúng giờ đó, {portCallId: MMSI đang giữ}).
+
+    Lần thu mới phải biết lượt ghé đang gắn vào tàu nào để gỡ ra khi cần. Đọc từ chính topic nên không thể lệch.
+    """
     c = Consumer({"bootstrap.servers": bootstrap, "group.id": "publish", "enable.auto.commit": False})
+    last, same, owner = -1, Counter(), {}
     try:
         low, end = offsets(c, topic)
-        n = 5000
-        while low < end:                      # đọc n tin cuối; nếu tất cả cùng giờ nhận thì đọc xa hơn
-            first = max(low, end - n)
-            c.assign([TopicPartition(topic, 0, first)])
-            tail = []
-            while len(tail) < end - first:
-                m = c.poll(10)
-                if m is None or m.error():
-                    raise RuntimeError(f"không đọc được {topic}: {m and m.error()}")
-                tail.append((json.loads(m.value())["recv"], m.value()))
-            last = max(r for r, _ in tail)
-            if first == low or tail[0][0] < last:
-                return last, Counter(v for r, v in tail if r == last)
-            n *= 4
-        return -1, Counter()
-    finally:
-        c.close()
-
-
-def load_owners(topic: str, bootstrap: str) -> dict:
-    c, out = Consumer({"bootstrap.servers": bootstrap, "group.id": "publish", "enable.auto.commit": False,
-                       "enable.partition.eof": True}), {}
-    try:
-        low, _ = offsets(c, topic)
         c.assign([TopicPartition(topic, 0, low)])
-        while True:
-            m = c.poll(10)
-            if m is None or m.error() and m.error().code() != KafkaError._PARTITION_EOF:
-                raise RuntimeError(f"không đọc được {topic}: {m and m.error()}")
-            if m.error():
-                return {k: v for k, v in out.items() if v}
-            out[int(m.key())] = int(m.value()) if m.value() else None
+        n = low
+        while n < end:
+            messages = c.consume(min(10_000, end - n), timeout=10)
+            if not messages or any(m.error() for m in messages):
+                raise RuntimeError(f"không đọc được {topic}: {[m.error() for m in messages if m.error()][:1]}")
+            n = messages[-1].offset() + 1
+            for m in messages:
+                body = json.loads(m.value())
+                if body["type"] == "call":
+                    owner[body["call"][0]] = body["mmsi"]
+                elif body["type"] == "drop":
+                    owner.pop(body["call_id"], None)
+                if body["recv"] > last:
+                    last, same = body["recv"], Counter()
+                if body["recv"] == last:
+                    same[m.value()] += 1
+        return last, same, owner
     finally:
         c.close()
 
@@ -63,33 +53,29 @@ def publish(runs: list[Path], bootstrap: str = BOOTSTRAP, speed: float | None = 
             source=None) -> Counter:
     """Trả về số tin đã được Kafka xác nhận theo loại; lỗi gửi thì dừng. source: dùng khi đọc theo lần thu đang chạy."""
     create_topics(bootstrap, suffix)
-    router = CallRouter(load_reference(runs[0]), load_owners(OWNERS + suffix, bootstrap))
+    last, same, owner = read_sent(INPUT + suffix, bootstrap)
+    if not source:                          # phát lại thì gửi từ đầu
+        last, same = -1, Counter()
+    router = CallRouter(load_reference(runs[0]), owner)
     sent, failed = Counter(), []
     p = Producer({"bootstrap.servers": bootstrap, "enable.idempotence": True, "acks": "all",
                   "compression.type": "zstd", "linger.ms": 50})
 
     def report(kind):
         return lambda err, _msg: failed.append(err) if err else sent.update([kind])
-
-    def send(topic, value, key, done):
-        while True:
-            try:
-                return p.produce(topic + suffix, value, str(key), on_delivery=done)
-            except BufferError:             # hàng đợi đầy: chờ Kafka nhận bớt
-                p.poll(0.5)
-    last, same = already_sent(INPUT + suffix, bootstrap) if source else (-1, Counter())
     for raw in source or merged(runs, speed):
         for m in router.route(*raw):
             at, value = m["recv"], json.dumps(m, separators=(",", ":")).encode()
             if at < last or at == last and same[value] > 0:
                 same[value] -= at == last
                 continue
-            # Để Kafka ghi giờ gửi: hạn giữ tính theo giờ này, dùng giờ nhận gốc thì dữ liệu cũ bị xóa ngay
-            send(INPUT, value, m["mmsi"], report(m["type"]))
-            if m["type"] == "call":
-                send(OWNERS, str(m["mmsi"]), m["call"][0], report("owner"))
-            elif m["type"] == "drop":
-                send(OWNERS, None, m["call_id"], report("owner"))
+            while True:
+                try:
+                    # Để Kafka ghi giờ gửi: hạn giữ tính theo giờ này, dùng giờ nhận gốc thì dữ liệu cũ bị xóa ngay
+                    p.produce(INPUT + suffix, value, str(m["mmsi"]), on_delivery=report(m["type"]))
+                    break
+                except BufferError:             # hàng đợi đầy: chờ Kafka nhận bớt
+                    p.poll(0.5)
         p.poll(0)
         if failed:
             raise RuntimeError(f"Kafka không nhận tin: {failed[0]}")
@@ -98,7 +84,6 @@ def publish(runs: list[Path], bootstrap: str = BOOTSTRAP, speed: float | None = 
         raise RuntimeError(f"còn {left} tin chưa gửi được, lỗi: {failed[:1]}")
     if router.invalid:
         print(f"Bỏ {router.invalid} tin thiếu trường hoặc sai giờ; bản gốc vẫn còn trong data/.")
-    del sent["owner"]
     return sent
 
 
