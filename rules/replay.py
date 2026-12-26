@@ -70,7 +70,7 @@ class Pipeline:
         self.invalid = 0
 
     def batch(self, messages) -> tuple[list[dict], list[dict]]:
-        fixes, calls, newest = defaultdict(list), [], self.watermark + WATERMARK_S
+        fixes, calls, recheck, newest = defaultdict(list), [], {}, self.watermark + WATERMARK_S
         for i, (recv, kind, mmsi, body) in enumerate(messages):
             if kind == "location":
                 if body["time"] > recv + FUTURE_S:
@@ -82,9 +82,11 @@ class Pipeline:
             elif kind == "metadata" and body.get("imo"):
                 if self.live.get(body["imo"]) != mmsi:
                     self.live[body["imo"]] = mmsi
-                    calls += [(recv, c) for c in self.by_imo[body["imo"]].values()]
+                    recheck[body["imo"]] = recv
             elif kind == "port_call":
                 calls.append((recv, body))
+                if body.get("imoLloyds"):
+                    self.by_imo[body["imoLloyds"]][body["portCallId"]] = body
         events = []
         for mmsi, batch in fixes.items():
             if mmsi not in self.streams:
@@ -94,7 +96,10 @@ class Pipeline:
             a.on_fix(max(f.time for _, f in batch))
             for e in out:
                 a.on_event(e)
+            a.sync(self.streams[mmsi].stay_id)
             events += out
+        # Lấy sau khi đọc hết batch, để không gắn lại một bản cũ hơn
+        calls += [(recv, c) for imo, recv in recheck.items() for c in self.by_imo[imo].values()]
         for recv, c in calls:
             self._assign(c, recv)
         self.watermark = newest - WATERMARK_S
@@ -103,8 +108,6 @@ class Pipeline:
 
     def _assign(self, c: dict, now: float):
         call_id, mmsi = c["portCallId"], call_mmsi(c, self.live, self.reference, self.seen)
-        if c.get("imoLloyds"):
-            self.by_imo[c["imoLloyds"]][call_id] = c
         old = self.owner.get(call_id)
         if old and old != mmsi:              # trước đó gắn vào MMSI cũ của cùng con tàu
             self.alerts[old].calls.pop(call_id, None)

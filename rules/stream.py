@@ -33,6 +33,8 @@ class VesselStream:
                 self.late += 1
                 continue
             out += [self._record(e) for e in self.tracker.feed(f)]
+            if self.tracker.state in ("moving", "stopped"):
+                self.stay_id = None          # bộ quy tắc có thể bắt đầu lại mà không phát sự kiện rời
         return out
 
     def _record(self, e: Event) -> dict:

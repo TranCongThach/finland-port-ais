@@ -106,6 +106,7 @@ Bộ quy tắc chỉ chạy khi có tin, nên cảnh báo trễ cần timer:
 - Khi cả nguồn AIS mất: watermark đứng yên, timer không chạy, nên không có hàng loạt cảnh báo sai. Việc mất nguồn được báo riêng qua `last_alive` của bộ thu.
 - Lượt ghé đã có ATA/ATD, hoặc thiếu ETA/ETD, thì không đặt timer.
 - Đổi bến trong cùng một lượt ghé không tính là rời.
+- Phà ghé cùng cảng nhiều lần trong ngày: mỗi lần cập được gắn với lượt ghé có ETA gần nhất.
 - Mốc đã quá hạn từ trước khi hệ thống biết tới lượt ghé thì không báo muộn.
 - Lượt ghé có thể gắn vào MMSI cũ khi hệ thống chưa nhận metadata của tàu. Khi biết MMSI đúng thì phải chuyển lượt ghé sang.
 - Sự kiện neo mang cờ `experimental = true` và không dùng để cảnh báo.

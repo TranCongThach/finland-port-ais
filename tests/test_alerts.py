@@ -73,6 +73,44 @@ def test_anchorage_and_already_overdue_calls_are_silent():
     assert a.due() is None
 
 
+def test_alert_is_not_repeated_after_a_week():
+    a = vessel(eta=0.5 * H, etd=240 * H)
+    a.on_fix(1 * H)
+    sent = [x["kind"] for t in range(1, 300) for x in a.fire(t * H)]
+    assert sent == ["late_arrival"]
+
+
+def test_update_after_due_time_does_not_cancel_a_waiting_alert():
+    a = vessel()
+    a.on_call(Call(7, "FIAAA", 10 * H, 30 * H, False, False), now=10.6 * H)   # watermark còn chậm hơn giờ nhận
+    assert [x["kind"] for x in a.fire(10.7 * H)] == ["late_arrival"]
+
+
+def test_earlier_round_trip_does_not_count_for_the_next_call():
+    a = VesselAlerts(1)
+    a.on_call(Call(1, "FIAAA", 10 * H, None, True, True), now=0)
+    a.on_call(Call(2, "FIAAA", 12.75 * H, None, False, False), now=0)
+    a.on_event(berth(10 * H))
+    a.on_event(leave(10.5 * H))
+    assert [x["port_call_id"] for x in a.fire(13.5 * H)] == [2]
+
+
+def test_berth_shift_around_etd_is_still_a_late_departure():
+    a = vessel(eta=8 * H, etd=17 * H, arrived=True)
+    for e in (berth(8 * H), leave(17.1 * H), berth(17.2 * H, id="s2")):
+        a.on_event(e)
+    a.sync("s2")
+    assert [x["kind"] for x in a.fire(17.5 * H)] == ["late_departure"]
+
+
+def test_stay_forgotten_by_the_rules_is_closed():
+    a = vessel(eta=None, etd=10 * H, arrived=True)
+    a.on_event(berth(1 * H))
+    a.on_fix(9 * H)
+    a.sync(None)
+    assert a.stays["s"][2] == 9 * H and a.fire(11 * H) == []
+
+
 def test_state_round_trip():
     a = vessel(etd=20 * H)
     a.on_event(berth(9 * H))
@@ -111,6 +149,16 @@ def test_call_moves_to_the_right_ship_once_metadata_arrives():
     p.batch([(2, "location", 222, {"time": 1, "lat": 60.0, "lon": 25.0, "sog": 5.0, "navStat": 0}),
              (3, "metadata", 222, {"imo": 9})])
     assert p.owner == {7: 222} and not p.alerts[111].calls
+
+
+def test_new_call_version_wins_over_old_one_when_metadata_arrives_in_same_batch():
+    def call(hour):
+        return {"portCallId": 7, "portToVisit": "FIAAA", "mmsi": 111, "imoLloyds": 9,
+                "portAreaDetails": [{"eta": f"1970-01-01T{hour}:00:00Z"}]}
+    p = Pipeline(PortIndex({}, {}), {})
+    p.batch([(1, "port_call", None, call(10))])
+    p.batch([(2, "port_call", None, call(14)), (3, "metadata", 222, {"imo": 9})])
+    assert p.alerts[222].calls[7].eta == 14 * H and not p.alerts[111].calls
 
 
 def test_merged_orders_by_receive_time(monkeypatch):

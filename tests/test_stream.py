@@ -58,6 +58,15 @@ def test_order_inside_a_batch_does_not_matter_but_late_batches_are_counted():
     assert s.process(fixes[:10]) == [] and s.late == 10
 
 
+def test_restart_after_position_jump_forgets_the_stay():
+    s = VesselStream(1, PORTS)
+    fixes = [Fix(t, t, 60.0, 25.0, 5.0 if t < 100 else 0.0) for t in range(0, 600, 10)]
+    s.process(enumerate(fixes))
+    assert s.stay_id == "1-berth-100"
+    s.process(enumerate(Fix(t, t, 64.0, 25.0, 5.0) for t in range(600, 1300, 10)))
+    assert s.stay_id is None
+
+
 def test_state_from_other_config_is_refused():
     state = VesselStream(1, PORTS).to_state()
     with pytest.raises(ValueError):
