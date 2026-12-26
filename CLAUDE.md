@@ -20,7 +20,7 @@ Dự án cá nhân Data Engineer. Trả lời người dùng bằng tiếng Vi�
 ## Lệnh
 - `uv sync` · `.venv/bin/ruff check .` · `.venv/bin/python -m pytest -q`
 - Thu và báo cáo: xem skill `khao-sat-ais`.
-- Streaming: `uv sync --all-groups`, `streaming/kafka-local.sh start`, `KAFKA_TEST=1 .venv/bin/python -m pytest -q -n0 tests/test_streaming.py tests/test_dashboard.py` (cần thêm `dashboard/local.sh start`).
+- Streaming: `uv sync --all-groups`, `streaming/kafka-local.sh start`, `KAFKA_TEST=1 .venv/bin/python -m pytest -q -n0 tests/test_streaming.py tests/test_dashboard.py` (cần thêm `dashboard/local.sh start`). `tests/test_lake.py` chạy như vậy nhưng ở tiến trình riêng.
 - Đối soát: `uv sync --all-groups`, `reconcile/airflow-local.sh once`.
 - Hook tự chạy ruff và pytest sau khi sửa `.py` bằng Edit/Write; sửa qua Bash thì phải tự chạy.
 

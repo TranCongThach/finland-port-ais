@@ -33,6 +33,9 @@ jobs:
       - run: uv run --no-sync pytest -q -n0 tests/test_streaming.py tests/test_dashboard.py
         env:
           KAFKA_TEST: "1"
+      - run: uv run --no-sync pytest -q -n0 tests/test_lake.py      # Spark khác thư viện nên cần tiến trình riêng
+        env:
+          KAFKA_TEST: "1"
       - name: Dữ liệu còn sau khi dựng lại container
         run: |
           docker compose down && docker compose up -d --wait

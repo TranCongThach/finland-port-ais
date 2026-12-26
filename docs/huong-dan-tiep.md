@@ -84,7 +84,6 @@ Nhìn trước hết vào ba con số: tỷ lệ `đúng / (đúng + bỏ sót)`
 | 2 | Thu 24 giờ ngày thường, đo quy tắc | điền xong bảng ở mục 1, ghi số thật vào README |
 | 3 | Chạy trực tiếp cả luồng trong 24 giờ đó (lệnh ở mục 3) | `streaming.check` trên lần thu mới: không thiếu, không thừa sự kiện |
 | 4 | Bật đối soát mỗi đêm: `reconcile/airflow-local.sh start`, mở http://127.0.0.1:8080 và bật DAG `doi_soat_moi_dem`; máy phải mở lúc 02:00 UTC (9 giờ sáng Việt Nam) | lần chạy theo lịch có dấu xanh |
-| 5 | Dọn Iceberg mỗi đêm: gộp file nhỏ, xóa snapshot cũ | số file không tăng mãi |
 
 Dừng ở việc 2 đã là một dự án streaming trọn vẹn để đưa vào CV.
 

@@ -1,12 +1,16 @@
 """Ghi các topic Kafka vào bảng Iceberg.
 
-    .venv/bin/python -m streaming.lake [--once] [--count]
+    .venv/bin/python -m streaming.lake [--once] [--count] [--clean]
 
 Bảng: port_ais.input (mọi tin đầu vào), port_ais.events (mọi bản, kể cả đính chính), port_ais.alerts.
 latest_events() chỉ giữ bản có revision lớn nhất của mỗi event_id.
-Danh mục đang là kiểu thư mục (hadoop), đủ cho một máy và một job ghi. Nhiều job ghi thì cần danh mục có khóa.
+Danh mục đang là kiểu thư mục (hadoop), chỉ an toàn khi mọi lệnh ghi nằm trong một tiến trình. Vì vậy việc dọn
+(gộp file nhỏ, xóa snapshot cũ) chạy ngay trong lệnh này: lúc khởi động và mỗi 24 giờ.
+File khóa cạnh kho chặn hai lệnh ghi cùng lúc.
 """
 import argparse
+import fcntl
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pyspark.sql import Window
@@ -17,6 +21,8 @@ from streaming.topics import ALERTS, BOOTSTRAP, EVENTS, INPUT, create_topics
 
 ICEBERG_PACKAGE = "org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0"
 DB = "lake.port_ais"
+CLEAN_EVERY_S = 24 * 3600
+KEEP = timedelta(days=1)              # giữ snapshot trong chừng này để đọc lại bản cũ
 KAFKA_COLS = "kafka_offset BIGINT, kafka_time TIMESTAMP"
 TABLES = {
     INPUT: ("input", "mmsi BIGINT, type STRING, event_time TIMESTAMP, received_time TIMESTAMP, body STRING",
@@ -71,6 +77,22 @@ def start(spark, checkpoint: Path, bootstrap=BOOTSTRAP, suffix="", once=False, i
     return queries
 
 
+def clean(spark, names=None, keep=KEEP, retain=20):
+    """Gộp file nhỏ và xóa snapshot cũ. Không đổi dữ liệu; file cũ chỉ mất khi snapshot dùng nó hết hạn."""
+    before = (datetime.now(UTC) - keep).strftime("%Y-%m-%d %H:%M:%S.%f+00:00")
+    for name in names or [n for n, *_ in TABLES.values()]:
+        table = f"table => '{DB}.{name}'"
+        # Mỗi lần ghi để lại một file metadata; bảng ghi mỗi phút thì phải tự xóa bớt
+        spark.sql(f"ALTER TABLE {DB}.{name} SET TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', "
+                  "'write.metadata.previous-versions-max'='100')")
+        files = spark.sql(f"CALL lake.system.rewrite_data_files({table})").first()
+        spark.sql(f"CALL lake.system.rewrite_manifests({table})")
+        old = spark.sql(f"CALL lake.system.expire_snapshots({table}, older_than => TIMESTAMP '{before}', "
+                        f"retain_last => {retain})").first()
+        print(f"dọn {name}: gộp {files.rewritten_data_files_count} file thành {files.added_data_files_count}, "
+              f"xóa {old.deleted_data_files_count} file hết hạn", flush=True)
+
+
 def latest_events(spark):
     """Bản mới nhất của mỗi sự kiện; bỏ luôn dòng trùng do job chạy lại."""
     newest = Window.partitionBy("event_id").orderBy(F.desc("revision"), F.desc("kafka_offset"))
@@ -85,27 +107,45 @@ def main():
     ap.add_argument("--suffix", default="")
     ap.add_argument("--once", action="store_true", help="ghi hết tin đang có rồi dừng")
     ap.add_argument("--count", action="store_true", help="chỉ in số dòng từng bảng")
+    ap.add_argument("--clean", action="store_true", help="chỉ dọn rồi dừng; phải tắt lệnh ghi trước")
     a = ap.parse_args()
     warehouse = a.warehouse or HOME / f"warehouse{a.suffix}"
     # Kho riêng thì checkpoint riêng: kho mới mà dùng checkpoint cũ sẽ thiếu dữ liệu mà không báo lỗi
     checkpoint = a.checkpoint or (warehouse.with_name(f"{warehouse.name}-checkpoints") if a.warehouse
                                   else HOME / "checkpoints" / f"lake{a.suffix}")
+    warehouse.parent.mkdir(parents=True, exist_ok=True)
+    lock = warehouse.with_name(f"{warehouse.name}.lock").open("w")      # hệ điều hành tự nhả khi tiến trình chết
+    if not a.count:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            ap.error(f"đang có lệnh khác ghi vào {warehouse}")
     spark = lake_session(warehouse)
     spark.sparkContext.setLogLevel("ERROR")
-    if not a.count:
+    if a.clean:
+        create_tables(spark)
+        clean(spark)
+    elif not a.count:
         create_topics(a.bootstrap, a.suffix)
         create_tables(spark)
         for name, *_ in TABLES.values():
             if not (checkpoint / name).exists() and spark.table(f"{DB}.{name}").limit(1).count():
                 spark.stop()
                 ap.error(f"bảng {name} đã có dữ liệu nhưng không có checkpoint ở {checkpoint}; chạy tiếp sẽ ghi trùng")
+        if not a.once:
+            clean(spark)
         queries = start(spark, checkpoint, a.bootstrap, a.suffix, a.once)
         try:
             if a.once:
                 for q in queries:
                     q.awaitTermination()
             else:
-                spark.streams.awaitAnyTermination()     # một luồng hỏng thì dừng hết, không chạy tiếp thiếu bảng
+                # Một luồng hỏng thì dừng hết, không chạy tiếp thiếu bảng
+                while not spark.streams.awaitAnyTermination(CLEAN_EVERY_S):
+                    try:
+                        clean(spark)
+                    except Exception as e:              # chưa dọn được thì ngày mai dọn, việc ghi quan trọng hơn
+                        print(f"chưa dọn được: {str(e)[:300]}", flush=True)
         except KeyboardInterrupt:
             pass
         finally:

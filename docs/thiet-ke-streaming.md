@@ -142,7 +142,7 @@ Chưa có: bảng sự kiện mới nhất, và bảng port-calls theo từng l�
 
 - Iceberg khuyên khoảng ghi tối thiểu 1 phút, nên job ghi bảng chạy **tách** khỏi job phát hiện (10 giây một lần, tạm thời). Cảnh báo không phải chờ Iceberg.
 - Chỉ ghi thêm để tránh `MERGE` trong luồng. Kết quả luồng đọc từ Kafka có thể trùng, nên khi đọc phải bỏ trùng theo `(event_id, revision)`; `streaming.lake` có sẵn hàm `latest_events()`. dbt không đọc Iceberg.
-- Chưa làm: mỗi đêm gộp file nhỏ và xóa snapshot cũ. Ghi mỗi phút sẽ sinh nhiều file nhỏ.
+- Ghi mỗi phút sinh nhiều file nhỏ, nên `streaming.lake` gộp file và xóa snapshot quá 1 ngày lúc khởi động và mỗi 24 giờ. Việc dọn nằm trong cùng tiến trình với việc ghi vì danh mục kiểu thư mục không an toàn khi hai tiến trình cùng ghi; file khóa chặn trường hợp đó.
 - Catalog hiện là kiểu thư mục, đủ cho một máy. Khi có Airflow cùng ghi thì chuyển sang JDBC trên PostgreSQL. Grafana đọc PostgreSQL: `dashboard.serve` chép sự kiện và cảnh báo từ Kafka, lưu offset trong cùng giao dịch với dữ liệu nên bị ngắt không mất và không lặp; kết quả đối soát được chép lại mỗi khi dbt dựng xong.
 - `port_ais.input` giữ mọi thay đổi của lượt ghé để tính được **"lúc đó hệ thống biết gì"**. Đây là cách sửa hạn chế của lần đánh giá hiện tại, vốn dùng bản port-calls tải sau.
 
@@ -186,7 +186,7 @@ RAM là **ước lượng**, trừ khi ghi khác. Bộ phiên bản Kafka, Spark
 Lặp lại được bằng `streaming.publish`, `streaming.detect --once` và `streaming.check`; CI chạy một bản nhỏ với dữ liệu giả ở mỗi lần push. Kết quả này chứng minh **Spark tính giống bản Python**, không chứng minh quy tắc đúng. Ngưỡng trong `Config` vẫn đóng băng cho tới khi đo trên 24 giờ dữ liệu mới.
 
 ## 12. Chưa rõ
-1. Chạy liên tục nhiều ngày: kích thước trạng thái, số file nhỏ của Iceberg.
+1. Chạy liên tục nhiều ngày: kích thước trạng thái, việc dọn Iceberg sau nhiều ngày.
 2. Đối soát hiện đọc từ `data/`; có nên chuyển sang đọc `port_ais.input` trong Iceberg không.
 
 ## Tài liệu tham khảo
