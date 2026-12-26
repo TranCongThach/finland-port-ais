@@ -72,14 +72,14 @@ class VesselProcessor(StatefulProcessor):
         return Row(topic=topic + self.suffix, key=key, value=json.dumps(body, ensure_ascii=False))
 
 
-def session(app: str = "finland-port-ais") -> SparkSession:
+def session(app: str = "finland-port-ais", packages=(KAFKA_PACKAGE,), conf=None) -> SparkSession:
     path = [str(ROOT), *filter(None, [os.environ.get("PYTHONPATH")])]
     os.environ["PYTHONPATH"] = os.pathsep.join(path)      # để tiến trình Python của Spark thấy rules/
     os.environ["PYSPARK_PYTHON"] = sys.executable
     if "JAVA_HOME" not in os.environ and (HOME / "jre").exists():
         os.environ["JAVA_HOME"] = str(HOME / "jre")
-    return (SparkSession.builder.master("local[4]").appName(app)
-            .config("spark.jars.packages", KAFKA_PACKAGE)
+    return (SparkSession.builder.master("local[4]").appName(app).config(map=conf or {})
+            .config("spark.jars.packages", ",".join(packages))
             .config("spark.driver.memory", "2g")
             .config("spark.driver.host", "127.0.0.1").config("spark.driver.bindAddress", "127.0.0.1")
             .config("spark.ui.enabled", "false")

@@ -18,9 +18,9 @@ def read_all(topic: str, bootstrap: str = BOOTSTRAP) -> list[dict]:
     c, tp, out = Consumer({"bootstrap.servers": bootstrap, "group.id": "check", "enable.auto.commit": False}), \
         TopicPartition(topic, 0, 0), []
     try:
-        end = c.get_watermark_offsets(tp, timeout=10)[1]
+        low, end = c.get_watermark_offsets(tp, timeout=10)
         c.assign([tp])
-        while c.position([tp])[0].offset < end:
+        while low < end and c.position([tp])[0].offset < end:
             m = c.poll(10)
             if m is None or m.error():
                 raise RuntimeError(f"không đọc hết được {topic}: {m and m.error()}")
