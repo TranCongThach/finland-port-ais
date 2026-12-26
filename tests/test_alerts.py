@@ -1,0 +1,120 @@
+import json
+
+from rules.alerts import Call, VesselAlerts, parse_call
+from rules.detector import PortIndex
+from rules.replay import Pipeline, merged
+
+H = 3600
+
+
+def vessel(eta=10 * H, etd=None, arrived=False, departed=False, locode="FIAAA"):
+    a = VesselAlerts(1)
+    a.on_call(Call(7, locode, eta, etd, arrived, departed), now=0)
+    return a
+
+
+def berth(t, locode="FIAAA", id="s"):
+    return {"kind": "berth", "stay_id": id, "locode": locode, "event_time": t}
+
+
+def leave(t, id="s"):
+    return {"kind": "leave_berth", "stay_id": id, "locode": "FIAAA", "event_time": t}
+
+
+def test_late_arrival_fires_once_at_due_time():
+    a = vessel()
+    a.on_fix(10.4 * H)
+    assert a.due() == 10.5 * H and a.fire(10.4 * H) == []
+    x, = a.fire(10.5 * H)
+    assert (x["kind"], x["status"], x["notify"]) == ("late_arrival", "late", True)
+    assert x["alert_id"] == "7-late_arrival-36000"
+    assert a.fire(20 * H) == [] and a.due() is None
+
+
+def test_status_when_silent_or_never_seen():
+    a = vessel()
+    a.on_fix(9 * H)
+    assert a.fire(11 * H)[0]["status"] == "signal_lost"
+    x, = vessel().fire(11 * H)
+    assert (x["status"], x["notify"]) == ("no_data", False)
+
+
+def test_no_alert_when_berthed_even_early_but_older_visit_does_not_count():
+    for events, late in (([berth(8 * H)], False), ([berth(8 * H, "FIBBB")], True),
+                         ([berth(2 * H), leave(3 * H)], True), ([berth(8 * H), leave(9 * H)], False)):
+        a = vessel()
+        a.on_fix(10.5 * H)
+        for e in events:
+            a.on_event(e)
+        assert bool(a.fire(11 * H)) == late
+
+
+def test_late_departure_only_while_still_berthed():
+    for events, late in (([berth(1 * H)], True), ([berth(1 * H), leave(9 * H)], False), ([], False)):
+        a = vessel(eta=None, etd=10 * H, arrived=True)
+        a.on_fix(10.5 * H)
+        for e in events:
+            a.on_event(e)
+        assert [x["kind"] for x in a.fire(11 * H)] == ["late_departure"] * late
+
+
+def test_changed_eta_moves_the_timer_and_known_ata_cancels_it():
+    a = vessel()
+    a.on_call(Call(7, "FIAAA", 12 * H, None, False, False), now=5 * H)
+    assert a.due() == 12.5 * H
+    a.on_call(Call(7, "FIAAA", 12 * H, None, True, False), now=6 * H)
+    assert a.due() is None
+
+
+def test_anchorage_and_already_overdue_calls_are_silent():
+    assert vessel(locode="FIANK").due() is None
+    a = VesselAlerts(1)
+    a.on_call(Call(7, "FIAAA", 1 * H, None, False, False), now=5 * H)
+    assert a.due() is None
+
+
+def test_state_round_trip():
+    a = vessel(etd=20 * H)
+    a.on_event(berth(9 * H))
+    a.on_fix(9 * H)
+    b = VesselAlerts.from_state(json.loads(json.dumps(a.to_state())), 1)
+    assert b.to_state() == a.to_state() and b.fire(21 * H) == a.fire(21 * H) != []
+
+
+def test_parse_call_with_two_areas():
+    c = parse_call({"portCallId": 1, "portToVisit": "FIAAA", "portAreaDetails": [
+        {"eta": "1970-01-01T01:00:00Z", "etd": "1970-01-01T03:00:00Z", "ata": "1970-01-01T01:00:00Z",
+         "atd": "1970-01-01T02:00:00Z"}, {"eta": "1970-01-01T02:00:00Z", "etd": "1970-01-01T05:00:00Z"}]})
+    assert c == Call(1, "FIAAA", 1 * H, 5 * H, True, False)
+
+
+def test_silent_ship_still_gets_its_timer_from_other_ships():
+    """Watermark do tàu khác đẩy; nguồn mất hẳn thì watermark đứng yên và không có cảnh báo."""
+    def loc(t, mmsi, sog=5.0):
+        return t + 1, "location", mmsi, {"time": t, "lat": 60.0, "lon": 25.0, "sog": sog, "navStat": 0}
+    p = Pipeline(PortIndex({}, {}), {})
+    call = {"portCallId": 7, "portToVisit": "FIAAA", "mmsi": 1,
+            "portAreaDetails": [{"eta": "1970-01-01T01:00:00Z"}]}
+    p.batch([loc(0, 1), loc(0, 2), (1, "port_call", None, call)])
+    assert p.batch([]) == ([], [])
+    assert p.batch([loc(5400, 2)])[1] == []                      # watermark mới tới 5280
+    x, = p.batch([loc(5520, 2)])[1]
+    assert (x["mmsi"], x["status"]) == (1, "signal_lost")
+
+
+def test_call_moves_to_the_right_ship_once_metadata_arrives():
+    p = Pipeline(PortIndex({}, {}), {})
+    call = {"portCallId": 7, "portToVisit": "FIAAA", "mmsi": 111, "imoLloyds": 9,
+            "portAreaDetails": [{"eta": "1970-01-01T01:00:00Z"}]}
+    p.batch([(1, "port_call", None, call)])
+    assert p.owner == {7: 111}
+    p.batch([(2, "location", 222, {"time": 1, "lat": 60.0, "lon": 25.0, "sog": 5.0, "navStat": 0}),
+             (3, "metadata", 222, {"imo": 9})])
+    assert p.owner == {7: 222} and not p.alerts[111].calls
+
+
+def test_merged_orders_by_receive_time(monkeypatch):
+    import rules.replay as r
+    monkeypatch.setattr(r, "ais_messages", lambda runs: iter([(1, "a"), (3, "a")]))
+    monkeypatch.setattr(r, "port_call_messages", lambda runs: iter([(2, "p"), (4, "p")]))
+    assert [m[0] for m in merged([])] == [1, 2, 3, 4]

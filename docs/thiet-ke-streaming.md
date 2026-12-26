@@ -1,13 +1,13 @@
 # Thiết kế phần streaming
 
-**Trạng thái: bản nháp.** Mới có bước 1 ở mục 11 (`rules/stream.py`, Python thuần); chưa có code Kafka/Spark và chưa cài gì. Hạ tầng và phiên bản là đề xuất, chủ dự án chưa chốt; lý do ở mục 11–14 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
+**Trạng thái: bản nháp.** Đã có phần Python thuần: `rules/stream.py`, `rules/alerts.py` và bộ phát lại `rules/replay.py`; chưa có code Kafka/Spark và chưa cài gì. Hạ tầng và phiên bản là đề xuất, chủ dự án chưa chốt; lý do ở mục 11–14 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
 
 ![Luồng streaming dự kiến](img/streaming.svg)
 
 ## 1. Mục tiêu
 1. Báo tàu cập, rời, neo trong vòng vài phút, và báo tàu trễ so với ETA/ETD.
 2. Giữ đủ dữ liệu gốc để tính lại từ đầu bất cứ lúc nào.
-3. Chạy lại cùng dữ liệu thì ra cùng sự kiện. **Tiêu chí nghiệm thu chính:** phát lại 10 giờ đã thu qua Kafka và Spark phải cho đúng các sự kiện mà `rules.evaluate` cho.
+3. Chạy lại cùng dữ liệu thì ra cùng sự kiện. **Tiêu chí nghiệm thu chính:** phát lại 10 giờ đã thu qua Kafka và Spark phải cho đúng các bản ghi mà `rules.replay` cho. Không được phát dồn một luồng trước, vì watermark và timer sẽ khác lúc chạy thật.
 
 ## 2. Quy mô
 | | Giá trị đo được |
@@ -59,7 +59,7 @@ khi timer tới hạn:
   kiểm tra tàu đã cập/rời chưa → cảnh báo nếu chưa
 ```
 
-`rules/detector.py` được dùng nguyên trạng. Phần bọc Spark chỉ chuyển đổi dữ liệu, không chứa quy tắc nào, nên quy tắc vẫn test được mà không cần Spark.
+`rules/detector.py` được dùng nguyên trạng. Phần bọc Spark chỉ chuyển đổi dữ liệu, không chứa quy tắc nào, nên quy tắc vẫn test được mà không cần Spark. Lớp `Pipeline` trong `rules/replay.py` là bản mô phỏng bằng Python của toán tử này.
 
 ### Lưu và khôi phục trạng thái
 | Biến trạng thái | Kiểu | Nội dung |
@@ -101,11 +101,28 @@ Bộ quy tắc chỉ chạy khi có tin, nên cảnh báo trễ cần timer:
 | `late_departure` | ETD + 30 phút | tàu vẫn đang cập |
 
 - `alert_id` là `{portCallId}-{loại}-{ETA hoặc ETD}`. ETA đổi thì hủy timer cũ, đặt timer mới, và có thể sinh cảnh báo mới.
+- Tàu **chưa từng** có tin AIS khi timer tới hạn: ghi trạng thái **"không có dữ liệu"** vào bảng, không gửi đi, vì nhiều tàu trong port-calls ở ngoài vùng phủ.
 - Khi timer tới hạn mà tàu im lặng quá 30 phút: gửi với trạng thái **"mất tín hiệu"**, không khẳng định là trễ.
 - Khi cả nguồn AIS mất: watermark đứng yên, timer không chạy, nên không có hàng loạt cảnh báo sai. Việc mất nguồn được báo riêng qua `last_alive` của bộ thu.
 - Lượt ghé đã có ATA/ATD, hoặc thiếu ETA/ETD, thì không đặt timer.
 - Đổi bến trong cùng một lượt ghé không tính là rời.
-- Ngưỡng 30 phút là **tạm thời** và chưa được đo.
+- Mốc đã quá hạn từ trước khi hệ thống biết tới lượt ghé thì không báo muộn.
+- Lượt ghé có thể gắn vào MMSI cũ khi hệ thống chưa nhận metadata của tàu. Khi biết MMSI đúng thì phải chuyển lượt ghé sang.
+- Sự kiện neo mang cờ `experimental = true` và không dùng để cảnh báo.
+- Nơi nhận: bảng và Grafana trước; Telegram để sau, tùy chọn. Topic `vessel.alerts` vẫn giữ để thêm nơi nhận mà không sửa job.
+- Mọi ngưỡng trong `AlertConfig` là **tạm thời**.
+
+Logic nằm trong `rules/alerts.py`, test được không cần Spark. Mô phỏng trên 10 giờ dữ liệu, với port-calls đúng như hệ thống biết ở từng thời điểm, cho **5 cảnh báo**:
+
+| Cảnh báo | Tàu, cảng | Mốc (UTC) | Bản port-calls sau đó |
+|---|---|---|---|
+| trễ rời | Eira, FIRAA | ETD 17:30 | ATD 18:00, sát ngưỡng |
+| trễ rời | Finnmill, FIHEL | ETD 19:00 | chưa có ATD, AIS vẫn thấy ở bến |
+| trễ cập | Luxomar, FIRAU | ETA 19:20 | ATA 20:40 |
+| trễ cập | Compadre, FIOUL | ETA 22:00 | chưa có ATA, tàu đang neo |
+| trễ cập | Doggersbank, FIRAU | ETA 22:00 | chưa có ATA, tàu còn ở Uusikaupunki |
+
+Cả 5 đều hợp với dữ liệu, nhưng mẫu quá nhỏ và chưa đếm được những lần trễ bị bỏ sót.
 
 **Phải thử trước khi viết tiếp:** timer có chạy cho một tàu không có tin mới hay không, chỉ nhờ watermark do tàu khác đẩy. Nếu không, lùi về phương án timer theo giờ máy.
 
@@ -151,10 +168,10 @@ RAM là **ước lượng, chưa đo**. Máy có 14 GB, lúc kiểm tra còn dù
 | Bước | Việc | Xong khi |
 |---|---|---|
 | 1 (xong) | `to_state()`/`from_state()`, phần bọc `event_id`/`revision`, Python thuần | lưu và khôi phục sau mỗi tin vẫn cho cùng sự kiện |
-| 2 | Docker Compose với Kafka; bộ phát lại từ file gốc, chỉ đọc `data/` | số tin trong Kafka bằng số tin trong file |
-| 3 | Job phát hiện bằng Spark | kết quả trùng với `rules.evaluate` trên 10 giờ |
+| 2 | Docker Compose với Kafka; đẩy dữ liệu từ `rules.replay.merged()`, vốn trộn AIS và port-calls theo giờ nhận và chỉnh được tốc độ | số tin trong Kafka bằng số tin trong file |
+| 3 | Job phát hiện bằng Spark | trùng từng `(event_id, revision)` với `rules.replay --json` trên 10 giờ, và báo `late_fixes` |
 | 4 | Thử tắt đột ngột rồi chạy lại | không mất, không trùng sau khi bỏ trùng theo mã |
-| 5 | Timer và cảnh báo trễ | thử được cả ca tàu im lặng và ca nguồn mất |
+| 5 | Timer và cảnh báo trễ trên Spark (logic đã có) | thử được cả ca tàu im lặng và ca nguồn mất |
 | 6 | Iceberg, sau đó Airflow và dbt | đối soát đêm chạy được |
 
 Bước 1 và 2 không phụ thuộc ngưỡng. Ngưỡng trong `Config` vẫn đóng băng cho tới khi đo trên 24 giờ dữ liệu mới.
@@ -163,7 +180,6 @@ Bước 1 và 2 không phụ thuộc ngưỡng. Ngưỡng trong `Config` vẫn �
 1. Timer theo thời gian sự kiện với tàu im lặng (mục 7).
 2. `transformWithState` xử lý thế nào với dòng cũ hơn watermark.
 3. Chọn adapter dbt nào để đọc ghi Iceberg mà không phải chạy thêm dịch vụ nặng.
-4. Có cần thông báo ra ngoài (email, Telegram) hay chỉ hiện trên Grafana.
 
 ## Tài liệu tham khảo
 - [Spark 4.1.4: transformWithState](https://spark.apache.org/docs/4.1.4/streaming/structured-streaming-transform-with-state.html)

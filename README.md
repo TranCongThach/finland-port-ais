@@ -8,9 +8,11 @@ Nhận biết tàu **thả neo, cập cảng và rời cảng** từ tín hiệu
 |---|---|---|
 | 1 | Thu dữ liệu gốc, đo chất lượng | Xong: 10 giờ, 957.747 tin vị trí, 683 tàu, 0 lần mất kết nối |
 | 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Có bản Python thuần và [thiết kế](docs/thiet-ke.md), [lý do lựa chọn](docs/quyet-dinh.md); ngưỡng còn tạm thời, cần đo trên dữ liệu mới |
-| 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Có [bản nháp thiết kế](docs/thiet-ke-streaming.md) và phần lưu trạng thái; chưa có code Kafka/Spark |
+| 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Có [bản nháp thiết kế](docs/thiet-ke-streaming.md) và phần Python thuần (mã sự kiện, lưu trạng thái, cảnh báo trễ, phát lại); **chưa có Kafka/Spark/Iceberg** |
 | 4 | Airflow + dbt đối soát mỗi đêm | Chưa làm |
 | 5 | Grafana, CI/CD | Chưa làm |
+
+Làm tiếp dự án: xem [docs/huong-dan-tiep.md](docs/huong-dan-tiep.md).
 
 ## Luồng xử lý
 
@@ -60,8 +62,9 @@ uv sync
 .venv/bin/python -m survey.collect --hours 24              # thu 24 giờ, máy không được ngủ
 .venv/bin/python -m survey.collect --resume data/<lần_thu> # thu tiếp nếu bị ngắt
 
-# chạy quy tắc neo/cập/rời và so với ATA/ATD (dùng một file trong port_calls/ hoặc bản tải mới hơn)
-.venv/bin/python -m rules.evaluate <port-calls>.json.gz data/<lần_thu> [data/<lần_thu> ...]
+.venv/bin/python -m survey.fetch_calls --days 8            # tải port-calls mới vào work/
+.venv/bin/python -m rules.evaluate work/port_calls/<file>.json.gz data/<lần_thu>  # so quy tắc với ATA/ATD
+.venv/bin/python -m rules.replay data/<lần_thu>            # phát lại, chạy thử cả cảnh báo trễ
 ```
 
 Kiểm tra code: `.venv/bin/ruff check .` và `.venv/bin/python -m pytest -q`.

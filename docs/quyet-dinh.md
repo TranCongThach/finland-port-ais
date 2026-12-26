@@ -73,7 +73,7 @@ Trạng thái: hướng của mục 1–4 **đã được duyệt** ngày 26/12/
 - **Xem lại khi:** bắt đầu dựng streaming và cần chia tải theo tàu.
 
 ## 11. Hạ tầng: Docker Compose trên máy cá nhân
-Mục 11–14 là **đề xuất, chủ dự án chưa chốt** và chưa có gì được cài hay dựng. Chi tiết ở [thiet-ke-streaming.md](thiet-ke-streaming.md).
+Mục 11–15 là **đề xuất, chủ dự án chưa chốt** và chưa có gì được cài hay dựng. Chi tiết ở [thiet-ke-streaming.md](thiet-ke-streaming.md).
 - **Đề xuất:** Docker Compose; Kafka một node chế độ KRaft; Spark chạy `local`.
 - **Phương án khác:** dịch vụ cloud; Kubernetes; cụm nhiều node.
 - **Lý do:** không tốn tiền, ai cũng dựng lại được từ repo. Lưu lượng nhỏ nên nhiều node chỉ thêm việc vận hành.
@@ -102,3 +102,10 @@ Mục 11–14 là **đề xuất, chủ dự án chưa chốt** và chưa có g�
 - **Lý do:** (a) làm cảnh báo chậm 30 phút; (b) buộc mọi nơi nhận phải tự ghép cặp.
 - **Căn cứ:** Baltic Enabler đính chính 7 lần trong một lần cập.
 - **Xem lại khi:** nơi nhận chỉ cần giá trị cuối cùng.
+
+## 15. Cảnh báo: báo ít nhưng đúng
+- **Đề xuất:** báo sau ETA/ETD 30 phút; tàu chưa từng có AIS thì chỉ ghi bảng; mốc quá hạn từ trước khi biết thì bỏ qua; nơi nhận là bảng và Grafana trước.
+- **Phương án khác:** báo ngay khi quá giờ; báo cả tàu không có dữ liệu; gửi Telegram từ đầu.
+- **Lý do:** nhiều tàu trong port-calls ở ngoài vùng phủ AIS, báo hết thì người nhận sẽ bỏ qua mọi cảnh báo.
+- **Căn cứ:** mô phỏng 10 giờ cho 5 cảnh báo, cả 5 hợp với dữ liệu. Mẫu quá nhỏ để kết luận.
+- **Xem lại khi:** có 24 giờ dữ liệu mới.

@@ -37,7 +37,9 @@ class VesselStream:
 
     def _record(self, e: Event) -> dict:
         new_id = f"{e.mmsi}-{e.kind}-{int(e.event_time)}"
-        body = {k: v for k, v in asdict(e).items() if k != "revises"} | {"config_hash": config_hash(self.cfg)}
+        body = {k: v for k, v in asdict(e).items() if k != "revises"} | {
+            "experimental": "anchor" in e.kind,      # quy tắc neo chưa đủ tin cậy, không dùng cho cảnh báo
+            "config_hash": config_hash(self.cfg)}
         if e.kind.startswith("leave_"):
             stay, self.stay_id = self.stay_id, None
             return {"event_id": new_id, "revision": 0, "stay_id": stay, **body}
