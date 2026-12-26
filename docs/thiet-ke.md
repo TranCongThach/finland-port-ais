@@ -144,7 +144,7 @@ Tính theo **thời gian**, không theo số tin, vì tàu phát tin thưa hẳn
 | **Rời bến / rời neo** | tốc độ ≥ 2 kn, hoặc cách chỗ đậu > 150 m với tốc độ > 0,5 kn, kéo dài ≥ 1 phút | tin cuối cùng còn ≤ 0,5 kn |
 
 - Tàu đã dừng sẵn khi bắt đầu nhận dữ liệu: sự kiện mang `start_known = false`, không dùng để đối soát lúc cập.
-- Mất tín hiệu quá 30 phút: giữ trạng thái cũ, sự kiện kế tiếp mang `uncertain = true`.
+- Mất tín hiệu quá 30 phút: giữ trạng thái cũ, sự kiện kế tiếp mang `uncertain = true`. Nếu tàu hiện lại cách chỗ cũ hơn 1 km thì báo rời, và coi lần dừng mới là không rõ lúc bắt đầu.
 - Đính chính có thể lặp lại nhiều lần khi tàu nhích chậm (Baltic Enabler: 7 lần). Phía nhận phải ghi đè theo lượt cập, không gửi cảnh báo mới.
 
 ### Xác định cảng
@@ -180,7 +180,7 @@ Tôi **không** đổi ngưỡng theo bảng này, vì chọn theo vài mốc c�
 
 Chạy lại: `.venv/bin/python -m rules.evaluate <port-calls.json.gz> data/<lần_thu> ...`
 
-Theo dõi 369 tàu, phát 369 sự kiện (đã gộp đính chính). Ghép **một-một** với ATA/ATD cùng tàu, cùng loại, trong ±60 phút: ưu tiên nhiều cặp nhất rồi tới tổng độ lệch nhỏ nhất.
+Theo dõi 369 tàu, phát 359 sự kiện (đã gộp đính chính), trong đó 134 sự kiện biết được lúc bắt đầu. Ghép **một-một** với ATA/ATD cùng tàu, cùng loại, trong ±60 phút: ưu tiên nhiều cặp nhất rồi tới tổng độ lệch nhỏ nhất.
 
 | Loại | Mốc dùng được | Đúng | Bỏ sót | Lệch trung vị | ≤5 phút | ≤10 phút | Phát hiện sau (trung vị) |
 |---|---|---|---|---|---|---|---|
@@ -191,15 +191,23 @@ Theo dõi 369 tàu, phát 369 sự kiện (đã gộp đính chính). Ghép **m�
 
 Số âm nghĩa là AIS thấy trước mốc được ghi. Cả 27 lần cập/rời bến đều ra đúng mã cảng. "Đúng" ở khu neo chỉ có nghĩa là nằm trong ±60 phút; lệch 40–50 phút là **chưa dùng được**.
 
-### Sự kiện không có mốc tương ứng
+### Sự kiện thừa: không có mốc tương ứng
 
-| | Cập | Rời bến |
-|---|---|---|
-| Tàu không có trong port-calls (sẽ không cảnh báo) | 16 | 14 |
-| Tàu có trong port-calls | 5 | 6 |
+| | Cập | Rời bến | Neo | Rời neo |
+|---|---|---|---|---|
+| Có cảng, tàu có trong port-calls | 5 | 6 | 0 | 0 |
+| Có cảng, tàu khác | 16 | 14 | 0 | 0 |
+| Không xác định cảng, tàu có trong port-calls | 3 | 2 | 7 | 5 |
+| Không xác định cảng, tàu khác | 9 | 1 | 14 | 22 |
 
-- 30 sự kiện đầu gần như đều là phà nội địa (`STELLA`, `SUOMENLINNA II`, `SKARVEN`, `KOKAR`...), vốn không khai port-calls.
-- 11 sự kiện sau đã được xem từng ca. 5 ca là đổi bến trong cùng cảng khi lượt ghé còn mở (Viking Glory 4, Genca 1). 6 ca có vẻ là cập/rời thật mà bản port-calls chưa ghi mốc: ví dụ Finneco II rời 17:59 với ETD 18:00, Finntide rời 21:58 với ETD 21:59, Coral Energy cập 00:20 với ETA 01:00. Phải tải lại port-calls sau vài ngày mới kết luận được.
+Tổng cộng 104 sự kiện thừa trên 134 sự kiện biết được lúc bắt đầu. "Thừa" chưa chắc là sai: port-calls không ghi mọi lần dừng.
+
+- **Có cảng, tàu khác (30):** gần như đều là phà nội địa (`STELLA`, `SUOMENLINNA II`, `SKARVEN`, `KOKAR`...), vốn không khai port-calls.
+- **Có cảng, tàu có trong port-calls (11):** đã xem từng ca. 5 ca là đổi bến trong cùng cảng khi lượt ghé còn mở (Viking Glory 4, Genca 1). 6 ca có vẻ là cập/rời thật mà bản port-calls chưa ghi mốc, ví dụ Finneco II rời 17:59 với ETD 18:00. Phải tải lại port-calls sau vài ngày mới kết luận được.
+- **Không xác định cảng, cập/rời (15):** nhiều ca ở cảng ngoài Phần Lan, ví dụ các phà Megastar, MyStar và Viking XPRS ở Tallinn. Danh mục cảng chỉ có Phần Lan nên đây là kết quả đúng ý, và không cảnh báo.
+- **Neo và rời neo (48):** không có nguồn nào để đối chiếu, nên **chưa biết bao nhiêu là đúng**.
+
+Tập tàu theo dõi lấy từ bản port-calls tải **sau** lần thu. Khi chạy thật, hệ thống chỉ biết port-calls ở thời điểm đó, nên kết quả thật có thể kém hơn.
 
 ## 6. Cảnh báo trễ và đối soát (đề xuất, chưa thử)
 
@@ -214,9 +222,10 @@ Số âm nghĩa là AIS thấy trước mốc được ghi. Cả 27 lần cập/
 
 1. Ngưỡng được chọn và đo trên cùng 10 giờ dữ liệu, chỉ có 27 mốc cập/rời bến, nhiều phà. Con số ở mục 5 còn lạc quan.
 2. **Neo là phần yếu nhất:** 3 mốc, lệch 41–52 phút. Tàu có thể trôi chậm rất lâu trước khi rời hẳn, và chưa rõ đại lý ghi mốc nào.
-3. Quy tắc không phân biệt được tàu neo sát cảng mà quên bật navStat 1 với tàu cập bến.
-4. Cần thu thêm 24 giờ ngày thường với **ngưỡng đóng băng** như hiện tại rồi mới đo.
-5. `port-calls` v1 bị gỡ sau 01/07/2027; bản v2 không có MMSI, nhưng ghép theo IMO vẫn dùng được.
+3. Quy tắc không phân biệt được tàu neo sát cảng với tàu cập bến khi navStat 1 không bật, hoặc bật muộn hơn 2 phút sau khi dừng.
+4. Tàu neo xoay quanh mỏ neo quá 150 m có thể bị báo rời neo rồi neo lại. Doggersbank từng trôi trong bán kính 212 m. Chưa sửa vì ngưỡng đang đóng băng.
+5. Cần thu thêm 24 giờ ngày thường với **ngưỡng đóng băng** như hiện tại rồi mới đo.
+6. `port-calls` v1 bị gỡ sau 01/07/2027; bản v2 không có MMSI, nhưng ghép theo IMO vẫn dùng được.
 
 ## 8. Đã duyệt ngày 26/12/2026
 

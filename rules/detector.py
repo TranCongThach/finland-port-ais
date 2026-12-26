@@ -92,6 +92,7 @@ class VesselTracker:
     def _reset(self):
         self.state = "moving"            # moving | stopped | berth | anchor
         self.seen_moving = False         # đã thấy tàu chạy, nên biết được lúc dừng
+        self.first: Fix | None = None    # tin đầu tiên kể từ khi bắt đầu theo dõi hoặc bắt đầu lại
         self.uncertain = False
         self.points: deque[Fix] = deque()  # các tin từ lúc dừng, tối đa anchor_s
         self._clear_stop()
@@ -101,6 +102,7 @@ class VesselTracker:
         self.stop_start = self.last_slow = self.leaving_since = None
         self.home = self.place = None    # tâm chỗ đậu và (locode, khu)
         self.berthed_at = self.first_berthed_at = None
+        self.stay_uncertain = False      # lần cập đang giữ có mất tín hiệu ngay trước không
         self.start_known = True
 
     def feed(self, f: Fix) -> list[Event]:
@@ -108,12 +110,18 @@ class VesselTracker:
             return []
         if self.last and f.time < self.last.time:   # tin đến sai thứ tự
             return []
-        if self.last and f.time - self.last.time > self.cfg.lost_s:
-            self.uncertain = True
+        lost = self.last is not None and f.time - self.last.time > self.cfg.lost_s
+        self.uncertain |= lost
         if self.points and self.points[-1].time == f.time:  # cùng time: tin nhận sau thay tin trước
             self.points.pop()
         self.last = f
-        return self._moving(f) if self.state == "moving" else self._stopped(f)
+        if self.state == "moving":
+            return self._moving(f, lost)
+        if lost and meters(self.last_slow.lat, self.last_slow.lon, f.lat, f.lon) > self.cfg.jump_m:
+            out = self._leave(f)         # hiện lại ở nơi khác: đã rời lúc nào đó trong khoảng mất tín hiệu
+            self.seen_moving, self.first = False, None   # và không biết lúc dừng ở chỗ mới
+            return out + self._moving(f, lost)
+        return self._stopped(f)
 
     def _plausible(self, f: Fix) -> bool:
         def ok(a: Fix) -> bool:
@@ -135,11 +143,16 @@ class VesselTracker:
         self._reset()
         return True
 
-    def _moving(self, f: Fix) -> list[Event]:
+    def _moving(self, f: Fix, lost: bool) -> list[Event]:
+        self.first = self.first or f
+        # Nhiễu tốc độ của tàu đang đậu chưa phải là chạy: cần tốc độ rời hoặc đã đi xa
+        if f.sog >= self.cfg.leave_kn or meters(self.first.lat, self.first.lon, f.lat, f.lon) > self.cfg.leave_m:
+            self.seen_moving = self.seen_moving or not lost
         if f.sog > self.cfg.stop_kn:
-            self.seen_moving = True
             self.points.clear()
             return []
+        if self.points and (lost or meters(self.points[-1].lat, self.points[-1].lon, f.lat, f.lon) > self.cfg.leave_m):
+            self.points.clear()          # hai tin chậm nhưng cách xa nhau không phải một lần dừng
         self.points.append(f)
         if f.time - self.points[0].time < self.cfg.stop_s:
             return []
@@ -158,6 +171,8 @@ class VesselTracker:
             self.leaving_since = self.leaving_since or f.time
             if f.time - self.leaving_since >= c.leave_s:
                 return self._leave(f)
+        else:
+            self.leaving_since = None    # điều kiện rời phải kéo dài liên tục
         self.points.append(f)
         while self.points[0].time < f.time - c.anchor_s:
             self.points.popleft()
@@ -181,10 +196,10 @@ class VesselTracker:
                      and all(meters(*mid, p.lat, p.lon) <= self.cfg.still_m for p in window))
 
     def _still_since(self, f: Fix, mid) -> Fix:
-        """Tin đầu tiên kể từ khi tàu ở yên quanh mid cho tới f."""
+        """Tin đầu tiên kể từ khi tàu ở yên quanh mid cho tới f. Chỉ xét vị trí, giống _window."""
         first = f
         for p in reversed(self.points):
-            if p.sog > self.cfg.stop_kn or meters(*mid, p.lat, p.lon) > self.cfg.still_m:
+            if meters(*mid, p.lat, p.lon) > self.cfg.still_m:
                 break
             first = p
         return first
@@ -197,6 +212,7 @@ class VesselTracker:
         if not still or meters(*mid, *self.home) <= self.cfg.still_m:
             return []
         old = self.berthed_at
+        self.uncertain |= self.stay_uncertain
         return [replace(self._settle("berth", self._still_since(f, mid), f, mid, self.ports.find(*mid, self.cfg)),
                         revises=old)]
 
@@ -216,7 +232,7 @@ class VesselTracker:
 
     def _settle(self, kind, first: Fix, now: Fix, mid, place) -> Event:
         self.state, self.home, self.place = kind, mid, place
-        self.berthed_at = first.time
+        self.berthed_at, self.stay_uncertain = first.time, self.uncertain
         self.first_berthed_at = self.first_berthed_at or first.time
         return self._event(kind, first, now, self.start_known)
 

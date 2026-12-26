@@ -13,7 +13,7 @@ Trạng thái: hướng của mục 1–4 **đã được duyệt** ngày 26/12/
 - **Đã chọn:** theo dõi tàu có trong port-calls, cộng tàu loại 60–89 có IMO; cảnh báo chỉ cho nhóm đầu. Lọc ở tầng xử lý, dữ liệu gốc giữ nguyên.
 - **Phương án khác:** (a) chỉ lọc theo loại 60–89 và IMO; (b) theo dõi mọi tàu.
 - **Lý do:** (a) bỏ mất tàu có lượt ghé thật; (b) đầy phà nội địa, tàu kéo, tàu hoa tiêu.
-- **Căn cứ:** lọc theo loại làm mất 10 tàu có port-calls và có AIS, trong đó Zeus of Finland (loại 52) có ATD ngay trong khoảng thu. 30/41 sự kiện không có mốc là của tàu ngoài port-calls.
+- **Căn cứ:** lọc theo loại làm mất 10 tàu có port-calls và có AIS, trong đó Zeus of Finland (loại 52) có ATD ngay trong khoảng thu. 30/41 lần cập/rời thừa ở cảng Phần Lan là của tàu ngoài port-calls.
 - **Xem lại khi:** muốn theo dõi cả phà nội địa, hoặc khi chuyển sang API v2.
 
 ## 3. "Cập" là lúc tàu vào chỗ ổn định, có đính chính
@@ -48,7 +48,7 @@ Trạng thái: hướng của mục 1–4 **đã được duyệt** ngày 26/12/
 - **Đã chọn:** bỏ vị trí đòi hỏi tốc độ trên 60 kn và xa hơn 1 km; ổn định 10 phút thì bắt đầu lại, không phát sự kiện.
 - **Phương án khác:** không lọc; vẽ sẵn vùng cấm quanh điểm giả đã biết.
 - **Lý do:** không lọc thì có thể sinh sự kiện rời/cập giả; vùng cấm chỉ đúng cho đúng điểm đó.
-- **Căn cứ:** 10 tàu báo 2.448 tin quanh cùng một điểm trong đất liền. Trên dữ liệu này bộ lọc chỉ bớt 2 sự kiện và **không** làm đổi kết quả đối chiếu.
+- **Căn cứ:** 10 tàu báo 2.448 tin quanh cùng một điểm trong đất liền. Khi thử trên dữ liệu này, bộ lọc chỉ bớt 2 sự kiện và **không** làm đổi kết quả đối chiếu.
 - **Xem lại khi:** tàu có port-calls bắt đầu bị ảnh hưởng.
 
 ## 8. Khu cảng thiếu tọa độ
@@ -71,3 +71,34 @@ Trạng thái: hướng của mục 1–4 **đã được duyệt** ngày 26/12/
 - **Lý do:** test chạy trong vài giây và quy tắc được kiểm chứng trước khi thêm hạ tầng. Trạng thái nhỏ theo từng tàu hợp với xử lý có trạng thái của Spark sau này.
 - **Căn cứ:** đọc và chạy lại 10 giờ dữ liệu hết khoảng 7 giây trên một máy.
 - **Xem lại khi:** bắt đầu dựng streaming và cần chia tải theo tàu.
+
+## 11. Hạ tầng: Docker Compose trên máy cá nhân
+Mục 11–14 là **đề xuất, chủ dự án chưa chốt** và chưa có gì được cài hay dựng. Chi tiết ở [thiet-ke-streaming.md](thiet-ke-streaming.md).
+- **Đề xuất:** Docker Compose; Kafka một node chế độ KRaft; Spark chạy `local`.
+- **Phương án khác:** dịch vụ cloud; Kubernetes; cụm nhiều node.
+- **Lý do:** không tốn tiền, ai cũng dựng lại được từ repo. Lưu lượng nhỏ nên nhiều node chỉ thêm việc vận hành.
+- **Căn cứ:** trung bình 29 tin/giây, p99 41 tin/giây, khoảng 0,8 GB dữ liệu thô chưa nén mỗi ngày. Máy có 16 luồng CPU, 14 GB RAM (khoảng 9 GB còn dùng được).
+- **Đánh đổi:** một node không có dự phòng; máy tắt là mất dữ liệu trong lúc tắt.
+- **Xem lại khi:** cần chạy 24/7 hoặc RAM không đủ.
+
+## 12. Phiên bản: Spark 4.1.4, Iceberg 1.12.0, Kafka 4.3.2
+- **Đề xuất:** Spark 4.1.4 (Scala 2.13, Java 17, Python 3.10+), `iceberg-spark-runtime-4.1_2.13:1.12.0`, `spark-sql-kafka-0-10_2.13:4.1.4`, broker Kafka 4.3.2.
+- **Phương án khác:** Spark 4.3.0 mới nhất; Spark 3.5.
+- **Lý do:** Iceberg quyết định trần phiên bản Spark. Spark 3.5 không có `transformWithState`, thứ cần cho timer. Kafka 4.3.2 là bản vá thứ hai của nhánh 4.3, còn 4.4.0 là bản đầu của nhánh mới.
+- **Căn cứ:** Iceberg 1.12.0 hỗ trợ Spark 3.5, 4.0 và 4.1, chưa có bản cho 4.2 hay 4.3. Tài liệu Spark yêu cầu broker từ 0.10 trở lên.
+- **Chưa kiểm chứng:** bộ phiên bản này chưa được chạy thử cùng nhau.
+- **Xem lại khi:** Iceberg có bản cho Spark mới hơn.
+
+## 13. Một toán tử có trạng thái cho cả sự kiện và cảnh báo
+- **Đề xuất:** `transformWithState` theo tàu, nhận chung tin AIS và port-calls, timer theo thời gian sự kiện.
+- **Phương án khác:** (a) hai job, job cảnh báo dùng timer theo giờ máy; (b) Airflow quét bảng vài phút một lần; (c) viết dịch vụ Python riêng, không dùng Spark.
+- **Lý do:** thời gian sự kiện được đẩy bởi mọi tàu, nên tàu im lặng vẫn tới hạn cảnh báo; nguồn mất hẳn thì đồng hồ dừng, không báo trễ sai hàng loạt; phát lại dữ liệu cũ cho cùng kết quả.
+- **Đánh đổi:** một toán tử ôm nhiều việc hơn. Với lưu lượng này (c) đơn giản hơn; chọn Spark vì đây còn là dự án để học và trình bày xử lý luồng.
+- **Xem lại khi:** thử nghiệm cho thấy timer không chạy đúng như thiết kế.
+
+## 14. Đính chính bằng `event_id` và `revision`
+- **Đề xuất:** đính chính giữ nguyên `event_id`, tăng `revision`; lịch sử chỉ ghi thêm, bảng hiện tại ghi đè theo `event_id`.
+- **Phương án khác:** (a) đợi hết 30 phút đính chính rồi mới phát; (b) phát một sự kiện hủy rồi một sự kiện mới.
+- **Lý do:** (a) làm cảnh báo chậm 30 phút; (b) buộc mọi nơi nhận phải tự ghép cặp.
+- **Căn cứ:** Baltic Enabler đính chính 7 lần trong một lần cập.
+- **Xem lại khi:** nơi nhận chỉ cần giá trị cuối cùng.

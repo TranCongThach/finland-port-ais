@@ -1,5 +1,5 @@
 from rules.detector import Config, Event, Fix, PortIndex, VesselTracker
-from rules.evaluate import Mark, match
+from rules.evaluate import NOT_COVERED, TOO_LATE, Mark, load_coverage, match, why_unobservable
 from survey.report import call_mmsi
 
 LAT, LON = 60.0, 25.0
@@ -81,7 +81,7 @@ def test_berth_time_is_revised_when_ship_creeps_to_final_spot():
     first, last = run([APPROACH, (300, 10, 0.1, 0, at(-100)), (100, 10, 0.8, 0, lambda dt: dt - 100),
                        (600, 10, 0.0, 0, at(0))])
     assert first.event_time == 600 and first.revises is None
-    assert last.event_time == 1000 and last.revises == 600
+    assert last.event_time == 980 and last.revises == 600   # lúc vào trong 25 m quanh chỗ cuối
 
 
 def test_lost_signal_marks_uncertain():
@@ -116,3 +116,53 @@ def test_call_mmsi_prefers_imo_over_stale_mmsi():
     assert call_mmsi(call, {}, {9: 333}, {333}) == 333
     assert call_mmsi(call, {}, {}, set()) == 111
     assert call_mmsi({"mmsi": 0}, {}, {}, set()) == 0
+
+
+def test_reappears_in_another_port_after_silence():
+    """Mất tín hiệu ở cảng A, hiện lại khi đã đậu ở cảng B."""
+    ports = PortIndex({("FIAAA", "A1"): (LAT, LON), ("FIBBB", "B1"): (LAT + FAR * M, LON)}, {})
+    a, b, c = run([APPROACH, (600, 10, 0.0, 0, at(0)), (20_000, 20_000, 0.0, 0, at(0)),
+                   (600, 10, 0.0, 5, at(FAR))], ports)
+    assert (b.kind, b.locode, b.uncertain) == ("leave_berth", "FIAAA", True)
+    assert (c.kind, c.locode, c.start_known) == ("berth", "FIBBB", False)
+
+
+def test_two_slow_fixes_around_a_gap_are_not_one_stop():
+    assert run([APPROACH, (7200, 7200, 0.3, 0, at(0)), (10, 10, 0.2, 0, at(50_000))]) == []
+
+
+def test_speed_noise_does_not_delay_berth_time():
+    creep = (130, 10, 0.4, 0, lambda dt: dt - 130)              # đã dừng nhưng chưa ở yên
+    a = run([APPROACH, creep, (70, 10, 0.0, 0, at(0)), (10, 10, 0.6, 0, at(0)), (600, 10, 0.0, 0, at(0))])[0]
+    assert a.event_time == 710                                  # vào trong 25 m quanh chỗ cuối
+
+
+def test_isolated_speed_spikes_are_not_a_departure():
+    spike = (10, 10, 2.1, 0, at(0))
+    kinds = [e.kind for e in run([APPROACH, (600, 10, 0.0, 0, at(0)), spike, (300, 10, 1.0, 0, at(10)), spike,
+                                  (600, 10, 0.0, 0, at(0))])]
+    assert kinds == ["berth"]
+
+
+def test_revision_keeps_uncertain():
+    out = run([APPROACH, (2000, 2000, 5.0, 0, at(0)), (300, 10, 0.1, 0, at(-100)), (600, 10, 0.0, 0, at(0))])
+    assert len(out) == 2 and out[1].revises is not None and all(e.uncertain for e in out)
+
+
+def test_speed_noise_at_start_is_not_an_arrival():
+    assert not run([(10, 10, 0.6, 0, at(0)), (1800, 10, 0.0, 5, at(0))])[0].start_known
+
+
+def test_coverage_and_unobservable_marks(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    (a / "gaps.ndjson").write_text('{"start": "1970-01-01T01:00:00+00:00", "end": "1970-01-01T02:00:00+00:00"}\n')
+    cover = load_coverage([a, b], [(0, 20_000), (50_000, 60_000)])
+    assert cover == [(0, 3600), (7200, 20_000), (50_000, 60_000)]
+    fixes = {1: [Fix(t, t, LAT, LON, 5.0) for t in range(0, 60_000, 100)]}
+
+    def why(t, kind="berth"):
+        return why_unobservable(Mark(1, kind, t, "FIAAA", "x"), fixes, cover, Config())
+    assert why(5000) == why(30_000) == NOT_COVERED
+    assert why(19_900) == TOO_LATE and why(19_000) is None
+    assert why(19_000, "anchor") == TOO_LATE
