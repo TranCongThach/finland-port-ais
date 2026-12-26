@@ -2,6 +2,7 @@ import json
 
 from rules.alerts import Call, VesselAlerts, parse_call
 from rules.detector import PortIndex
+from rules.job import VesselJob
 from rules.replay import Pipeline, merged
 
 H = 3600
@@ -145,10 +146,10 @@ def test_call_moves_to_the_right_ship_once_metadata_arrives():
     call = {"portCallId": 7, "portToVisit": "FIAAA", "mmsi": 111, "imoLloyds": 9,
             "portAreaDetails": [{"eta": "1970-01-01T01:00:00Z"}]}
     p.batch([(1, "port_call", None, call)])
-    assert p.owner == {7: 111}
+    assert p.router.owner == {7: 111}
     p.batch([(2, "location", 222, {"time": 1, "lat": 60.0, "lon": 25.0, "sog": 5.0, "navStat": 0}),
              (3, "metadata", 222, {"imo": 9})])
-    assert p.owner == {7: 222} and not p.alerts[111].calls
+    assert p.router.owner == {7: 222} and not p.jobs[111].alerts.calls
 
 
 def test_new_call_version_wins_over_old_one_when_metadata_arrives_in_same_batch():
@@ -158,7 +159,7 @@ def test_new_call_version_wins_over_old_one_when_metadata_arrives_in_same_batch(
     p = Pipeline(PortIndex({}, {}), {})
     p.batch([(1, "port_call", None, call(10))])
     p.batch([(2, "port_call", None, call(14)), (3, "metadata", 222, {"imo": 9})])
-    assert p.alerts[222].calls[7].eta == 14 * H and not p.alerts[111].calls
+    assert p.jobs[222].alerts.calls[7].eta == 14 * H and not p.jobs[111].alerts.calls
 
 
 def test_merged_orders_by_receive_time(monkeypatch):
@@ -166,3 +167,14 @@ def test_merged_orders_by_receive_time(monkeypatch):
     monkeypatch.setattr(r, "ais_messages", lambda runs: iter([(1, "a"), (3, "a")]))
     monkeypatch.setattr(r, "port_call_messages", lambda runs: iter([(2, "p"), (4, "p")]))
     assert [m[0] for m in merged([])] == [1, 2, 3, 4]
+
+
+def test_job_state_round_trip():
+    fix = {"time": 0, "lat": 60.0, "lon": 25.0, "sog": 5.0, "navStat": 0}
+    j = VesselJob(1, PortIndex({}, {}))
+    j.process([(0, {"type": "fix", "recv": 1, "body": fix}),
+               (1, {"type": "call", "recv": 1, "call": [7, "FIAAA", 10 * H, None, False, False]})])
+    k = VesselJob.from_state(json.loads(json.dumps(j.to_state())), 1, PortIndex({}, {}))
+    assert k.due() == j.due() == 10.5 * H and k.fire(11 * H) == j.fire(11 * H) != []
+    k.process([(2, {"type": "drop", "recv": 2, "call_id": 7})])
+    assert k.due() is None
