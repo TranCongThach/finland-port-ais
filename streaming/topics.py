@@ -1,5 +1,7 @@
 """Tên topic và cách tạo. Xem docs/thiet-ke-streaming.md mục 3."""
-from confluent_kafka import KafkaException
+import time
+
+from confluent_kafka import KafkaException, TopicPartition
 from confluent_kafka.admin import AdminClient, NewTopic
 
 BOOTSTRAP = "127.0.0.1:9092"
@@ -21,3 +23,15 @@ def create_topics(bootstrap: str = BOOTSTRAP, suffix: str = ""):
             f.result()
         except KafkaException as e:
             raise RuntimeError(f"không tạo được topic {name}: {e}") from e
+
+
+def offsets(consumer, topic: str, wait_s: float = 30) -> tuple[int, int]:
+    """(offset đầu, offset cuối) của phân vùng 0. Topic vừa tạo cần vài giây mới dùng được nên phải thử lại."""
+    until = time.monotonic() + wait_s
+    while True:
+        try:
+            return consumer.get_watermark_offsets(TopicPartition(topic, 0), timeout=10)
+        except KafkaException:
+            if time.monotonic() > until:
+                raise
+            time.sleep(0.5)

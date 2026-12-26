@@ -15,14 +15,14 @@ from confluent_kafka import Consumer, Producer, TopicPartition
 from rules.job import CallRouter
 from rules.replay import load_reference, merged
 from streaming.follow import follow
-from streaming.topics import BOOTSTRAP, INPUT, create_topics
+from streaming.topics import BOOTSTRAP, INPUT, create_topics, offsets
 
 
 def already_sent(topic: str, bootstrap: str) -> tuple[int, Counter]:
     """(giờ nhận mới nhất trong topic, các tin có đúng giờ đó). Topic trống thì (-1, rỗng)."""
     c = Consumer({"bootstrap.servers": bootstrap, "group.id": "publish", "enable.auto.commit": False})
     try:
-        low, end = c.get_watermark_offsets(TopicPartition(topic, 0), timeout=10)
+        low, end = offsets(c, topic)
         n = 5000
         while low < end:                      # đọc n tin cuối; nếu tất cả cùng giờ nhận thì đọc xa hơn
             first = max(low, end - n)

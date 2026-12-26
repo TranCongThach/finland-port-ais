@@ -11,13 +11,13 @@ from pathlib import Path
 from confluent_kafka import Consumer, TopicPartition
 
 from rules.replay import simulate
-from streaming.topics import ALERTS, BOOTSTRAP, EVENTS, METRICS
+from streaming.topics import ALERTS, BOOTSTRAP, EVENTS, METRICS, offsets
 
 
 def read_all(topic: str, bootstrap: str = BOOTSTRAP) -> list[dict]:
     c, out = Consumer({"bootstrap.servers": bootstrap, "group.id": "check", "enable.auto.commit": False}), []
     try:
-        low, end = c.get_watermark_offsets(TopicPartition(topic, 0), timeout=10)
+        low, end = offsets(c, topic)
         if low:
             print(f"Lưu ý: {topic} đã hết hạn giữ {low} tin đầu, phần đó sẽ bị báo là thiếu.")
         tp = TopicPartition(topic, 0, low)
