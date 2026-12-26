@@ -7,7 +7,9 @@ Không có quy tắc nhận biết nào ở đây: mọi việc nằm trong rule
 import argparse
 import json
 import os
+import signal
 import sys
+import threading
 from pathlib import Path
 
 from confluent_kafka import Producer
@@ -116,6 +118,21 @@ def session(app: str = "finland-port-ais", packages=(KAFKA_PACKAGE,), conf=None)
             .getOrCreate())
 
 
+def running(queries):
+    """Lặp mỗi giây tới khi có luồng dừng hoặc người dùng bấm Ctrl-C; luồng hỏng thì báo lỗi.
+
+    Ctrl-C chỉ đặt cờ: cách mặc định của Spark ngắt giữa lúc đang gọi Java và in ra một loạt lỗi.
+    """
+    stop = threading.Event()
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    while all(q.isActive for q in queries) and not stop.wait(1):
+        yield
+    for q in queries:
+        if q.exception():
+            raise q.exception()
+        q.stop()
+
+
 def start(spark, ports, checkpoint: Path, bootstrap=BOOTSTRAP, suffix="", max_offsets=None, once=False,
           interval="10 seconds"):
     source = (spark.readStream.format("kafka").option("kafka.bootstrap.servers", bootstrap)
@@ -149,10 +166,8 @@ def main():
     spark.streams.addListener(DropCounter(a.bootstrap, a.suffix))
     checkpoint = a.checkpoint or HOME / "checkpoints" / f"detect{a.suffix}"
     q = start(spark, load_ports_file(a.ports), checkpoint, a.bootstrap, a.suffix, a.max_offsets, a.once)
-    try:
-        q.awaitTermination()
-    except KeyboardInterrupt:
-        q.stop()
+    for _ in running([q]):
+        pass
     spark.stop()
 
 

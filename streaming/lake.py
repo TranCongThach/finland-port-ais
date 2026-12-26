@@ -10,13 +10,14 @@ File khóa cạnh kho chặn hai lệnh ghi cùng lúc.
 """
 import argparse
 import fcntl
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pyspark.sql import Window
 from pyspark.sql import functions as F
 
-from streaming.detect import HOME, KAFKA_PACKAGE, session
+from streaming.detect import HOME, KAFKA_PACKAGE, running, session
 from streaming.topics import ALERTS, BOOTSTRAP, EVENTS, INPUT, create_topics
 
 ICEBERG_PACKAGE = "org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0"
@@ -140,14 +141,15 @@ def main():
                 for q in queries:
                     q.awaitTermination()
             else:
-                # Một luồng hỏng thì dừng hết, không chạy tiếp thiếu bảng
-                while not spark.streams.awaitAnyTermination(CLEAN_EVERY_S):
+                cleaned = time.monotonic()
+                for _ in running(queries):              # một luồng hỏng thì dừng hết, không chạy tiếp thiếu bảng
+                    if time.monotonic() - cleaned < CLEAN_EVERY_S:
+                        continue
+                    cleaned = time.monotonic()
                     try:
                         clean(spark)
                     except Exception as e:              # chưa dọn được thì ngày mai dọn, việc ghi quan trọng hơn
                         print(f"chưa dọn được: {str(e)[:300]}", flush=True)
-        except KeyboardInterrupt:
-            pass
         finally:
             for q in queries:
                 q.stop()
