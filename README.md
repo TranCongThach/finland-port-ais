@@ -30,6 +30,12 @@ Nét liền là phần đã chạy được, nét đứt là phần dự kiến.
 
 Digitraffic gửi đều topic `vessels-v2/status`, nên 60 giây im lặng nghĩa là kết nối đã treo. Mọi khoảng mất dữ liệu đều được ghi lại, để sau này không nhầm "không có tàu" với "không thu được".
 
+### Quy tắc neo, cập và rời
+
+![Trạng thái của mỗi tàu](docs/img/quy-tac.svg)
+
+Mỗi sự kiện có hai mốc thời gian: lúc việc xảy ra (so với ATA/ATD) và lúc hệ thống đủ dữ liệu để biết (đo cảnh báo chậm bao lâu).
+
 ### Dữ liệu lưu ở đâu
 
 Mỗi lần thu là một thư mục `data/<thời_điểm_UTC>/` (không đưa lên GitHub):

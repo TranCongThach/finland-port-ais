@@ -1,6 +1,6 @@
 # Các quyết định thiết kế
 
-Trạng thái chung: **đề xuất, chờ chủ dự án xác nhận.** Số liệu lấy từ 10 giờ dữ liệu thật đêm 25–26/12/2026, chi tiết ở [thiet-ke.md](thiet-ke.md).
+Trạng thái: hướng của mục 1–4 **đã được duyệt** ngày 26/12/2026; mục 5–10 là lựa chọn kỹ thuật kèm theo. Mọi ngưỡng vẫn là tạm thời. Số liệu lấy từ 10 giờ dữ liệu thật đêm 25–26/12/2026, chi tiết ở [thiet-ke.md](thiet-ke.md).
 
 ## 1. Tốc độ và vị trí quyết định, navStat chỉ là gợi ý
 - **Đã chọn:** cập và rời dựa vào tốc độ, vị trí. navStat chỉ dùng ở một chỗ: bằng 1 thì nghiêng về neo.

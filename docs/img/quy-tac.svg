@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img" aria-label="Trạng thái của mỗi tàu: đang chạy, đang dừng, đã cập, đang neo và điều kiện chuyển giữa chúng" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#1f6fb2"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#8a97a5"/></marker></defs>
+<rect width="1000" height="470" rx="10" fill="#ffffff"/>
+<text x="30" y="34" text-anchor="start" font-size="14" font-weight="600" fill="#1f6fb2">Trạng thái của mỗi tàu trong rules/detector.py</text>
+<rect x="30" y="200" width="170" height="70" rx="7" fill="#f5f7f9" stroke="#8a97a5" stroke-width="1.5"/>
+<text x="115.0" y="232.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1b2a3a">Đang chạy</text>
+<text x="115.0" y="250.0" text-anchor="middle" font-size="12" font-weight="400" fill="#5a6b7c">tốc độ &gt; 0,5 kn</text>
+<rect x="400" y="200" width="170" height="70" rx="7" fill="#f5f7f9" stroke="#8a97a5" stroke-width="1.5"/>
+<text x="485.0" y="232.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1b2a3a">Đang dừng</text>
+<text x="485.0" y="250.0" text-anchor="middle" font-size="12" font-weight="400" fill="#5a6b7c">chưa phát sự kiện</text>
+<rect x="790" y="95" width="180" height="70" rx="7" fill="#eaf3fb" stroke="#1f6fb2" stroke-width="1.5"/>
+<text x="880.0" y="127.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1b2a3a">Đã cập</text>
+<text x="880.0" y="145.0" text-anchor="middle" font-size="12" font-weight="400" fill="#5a6b7c">sự kiện berth</text>
+<rect x="790" y="305" width="180" height="70" rx="7" fill="#eaf3fb" stroke="#1f6fb2" stroke-width="1.5"/>
+<text x="880.0" y="337.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1b2a3a">Đang neo</text>
+<text x="880.0" y="355.0" text-anchor="middle" font-size="12" font-weight="400" fill="#5a6b7c">sự kiện anchor</text>
+<path d="M200 235H396" fill="none" stroke="#8a97a5" stroke-width="1.5" marker-end="url(#g)"/>
+<text x="298" y="225" text-anchor="middle" font-size="12" font-weight="400" fill="#5a6b7c">tối đa 0,5 kn suốt 2 phút</text>
+<path d="M570 220C650 200 650 130 786 130" fill="none" stroke="#1f6fb2" stroke-width="1.5" marker-end="url(#b)"/>
+<text x="700" y="196" text-anchor="start" font-size="12" font-weight="400" fill="#5a6b7c">ở yên 25 m trong 2 phút,</text>
+<text x="700" y="212" text-anchor="start" font-size="12" font-weight="400" fill="#5a6b7c">gần cảng, navStat khác 1</text>
+<path d="M570 250C650 270 650 340 786 340" fill="none" stroke="#1f6fb2" stroke-width="1.5" marker-end="url(#b)"/>
+<text x="700" y="268" text-anchor="start" font-size="12" font-weight="400" fill="#5a6b7c">dừng 30 phút, đồng thời</text>
+<text x="700" y="284" text-anchor="start" font-size="12" font-weight="400" fill="#5a6b7c">trôi &gt; 15 m hoặc navStat = 1</text>
+<path d="M790 110H115V196" fill="none" stroke="#1f6fb2" stroke-width="1.5" marker-end="url(#b)"/>
+<text x="450" y="100" text-anchor="middle" font-size="12" font-weight="400" fill="#5a6b7c">rời bến (leave_berth): từ 2 kn, hoặc cách chỗ đậu &gt; 150 m, kéo dài 1 phút</text>
+<path d="M790 360H115V274" fill="none" stroke="#1f6fb2" stroke-width="1.5" marker-end="url(#b)"/>
+<text x="450" y="380" text-anchor="middle" font-size="12" font-weight="400" fill="#5a6b7c">rời neo (leave_anchor): cùng điều kiện</text>
+<path d="M850 95V62H920V91" fill="none" stroke="#1f6fb2" stroke-width="1.5" marker-end="url(#b)"/>
+<text x="970" y="52" text-anchor="end" font-size="12" font-weight="400" fill="#5a6b7c">nhích sang chỗ khác trong 30 phút: đính chính</text>
+<line x1="30" y1="412" x2="970" y2="412" stroke="#dde3e8"/>
+<text x="30" y="436" text-anchor="start" font-size="12" font-weight="400" fill="#5a6b7c">Trước khi xét: bỏ tin thiếu tốc độ, tin lùi thời gian và vị trí nhảy quá 60 kn. Từ Đang dừng mà chạy lại thì không phát sự kiện nào.</text>
+<text x="30" y="455" text-anchor="start" font-size="12" font-weight="400" fill="#5a6b7c">Nếu dừng 30 phút, ở yên mà không gần cảng nào: vẫn báo cập, ghi “không xác định cảng”. Mọi ngưỡng là tạm thời.</text>
+</svg>

@@ -1,6 +1,6 @@
 # Thiết kế quy tắc nhận biết neo, cập và rời cảng
 
-**Trạng thái: bản nháp, chờ duyệt.** Quy tắc đã có bản Python thuần trong `rules/`, chưa có code Kafka/Spark. Lý do của từng lựa chọn nằm ở [quyet-dinh.md](quyet-dinh.md). Mọi ngưỡng trong tài liệu này là **tạm thời**: chúng được chọn và thử trên cùng một lần thu 10 giờ, vào đêm Giáng sinh, nên chưa được kiểm chứng độc lập.
+**Trạng thái: hướng thiết kế đã duyệt, ngưỡng còn tạm thời.** Quy tắc đã có bản Python thuần trong `rules/`, chưa có code Kafka/Spark. Lý do của từng lựa chọn nằm ở [quyet-dinh.md](quyet-dinh.md). Mọi ngưỡng trong tài liệu này là **tạm thời**: chúng được chọn và thử trên cùng một lần thu 10 giờ, vào đêm Giáng sinh, nên chưa được kiểm chứng độc lập.
 
 Dữ liệu: 25/12/2026 15:57 → 26/12/2026 02:00 (giờ UTC), gộp hai lần thu, đã bỏ phần chồng nhau. ATA/ATD lấy từ bản port-calls tải khoảng 03:00 UTC ngày 26/12.
 Source: Fintraffic / digitraffic.fi, license CC 4.0 BY.
@@ -132,6 +132,8 @@ Tính theo **thời gian**, không theo số tin, vì tàu phát tin thưa hẳn
 
 ### Sự kiện
 
+![Trạng thái của mỗi tàu](img/quy-tac.svg)
+
 | Sự kiện | Điều kiện | `event_time` |
 |---|---|---|
 | **Dừng** (nội bộ) | tốc độ ≤ 0,5 kn liên tục ≥ 2 phút | không phát sự kiện |
@@ -216,9 +218,9 @@ Số âm nghĩa là AIS thấy trước mốc được ghi. Cả 27 lần cập/
 4. Cần thu thêm 24 giờ ngày thường với **ngưỡng đóng băng** như hiện tại rồi mới đo.
 5. `port-calls` v1 bị gỡ sau 01/07/2027; bản v2 không có MMSI, nhưng ghép theo IMO vẫn dùng được.
 
-## 8. Cần duyệt
+## 8. Đã duyệt ngày 26/12/2026
 
-1. Tốc độ và vị trí quyết định, navStat chỉ là gợi ý?
-2. Chỉ cảnh báo tàu có trong port-calls?
-3. "Cập" là lúc tàu vào chỗ ổn định, có đính chính?
-4. Đóng băng ngưỡng, thu thêm 24 giờ ngày thường rồi mới đo lại?
+1. Tốc độ và vị trí quyết định, navStat chỉ là gợi ý.
+2. Chỉ cảnh báo tàu có trong port-calls.
+3. "Cập" là lúc tàu vào chỗ ổn định.
+4. Đóng băng ngưỡng, thu thêm 24 giờ ngày thường rồi mới đo lại.
