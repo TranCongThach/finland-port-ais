@@ -6,8 +6,8 @@ Nhận biết tàu **thả neo, cập cảng và rời cảng** từ tín hiệu
 
 | Bước | Nội dung | Trạng thái |
 |---|---|---|
-| 1 | Thu dữ liệu gốc, đo chất lượng | Đã có script; đang thu 8 giờ đầu tiên |
-| 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Chưa làm |
+| 1 | Thu dữ liệu gốc, đo chất lượng | Xong: 10 giờ, 957.747 tin vị trí, 683 tàu, 0 lần mất kết nối |
+| 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Bản nháp: [docs/thiet-ke.md](docs/thiet-ke.md) |
 | 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Chưa làm |
 | 4 | Airflow + dbt đối soát mỗi đêm | Chưa làm |
 | 5 | Grafana, CI/CD | Chưa làm |
