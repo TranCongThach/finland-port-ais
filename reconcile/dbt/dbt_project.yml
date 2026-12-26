@@ -1,0 +1,12 @@
+name: port_ais
+version: "1.0"
+profile: port_ais
+model-paths: [models]
+test-paths: [tests]
+vars:                           # đường dẫn tính từ thư mục gốc dự án, nơi chạy lệnh dbt
+  outcomes: "work/reconcile/outcomes/*.ndjson"
+models:
+  port_ais:
+    +materialized: table
+flags:
+  send_anonymous_usage_stats: false

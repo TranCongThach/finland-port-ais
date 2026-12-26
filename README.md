@@ -8,9 +8,10 @@ Nhận biết tàu **thả neo, cập cảng và rời cảng** từ tín hiệu
 |---|---|---|
 | 1 | Thu dữ liệu gốc, đo chất lượng | Xong: 10 giờ, 957.747 tin vị trí, 683 tàu, 0 lần mất kết nối |
 | 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Có bản Python thuần và [thiết kế](docs/thiet-ke.md), [lý do lựa chọn](docs/quyet-dinh.md); ngưỡng còn tạm thời, cần đo trên dữ liệu mới |
-| 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Có [bản nháp thiết kế](docs/thiet-ke-streaming.md) và phần Python thuần (mã sự kiện, lưu trạng thái, cảnh báo trễ, phát lại); **chưa có Kafka/Spark/Iceberg** |
-| 4 | Airflow + dbt đối soát mỗi đêm | Chưa làm |
-| 5 | Grafana, CI/CD | Chưa làm |
+| 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Chạy được trên một máy, xem [thiết kế và kết quả](docs/thiet-ke-streaming.md): phát lại 10 giờ dữ liệu thật, Spark cho 885/885 bản ghi trùng khớp với bản Python, kể cả khi bị tắt ngang |
+| 4 | Airflow + dbt đối soát mỗi đêm | Chạy được trên một máy: `reconcile/`, bảng `daily_quality` cho ngày 25/12 khớp với kết quả đo tay. Chưa bật lịch chạy hằng đêm |
+| 5 | CI trên GitHub Actions | Xong: ruff, pytest, và một lượt Kafka + Spark thật với dữ liệu giả |
+| 6 | Grafana | Chưa làm |
 
 Làm tiếp dự án: xem [docs/huong-dan-tiep.md](docs/huong-dan-tiep.md).
 
@@ -24,7 +25,12 @@ Nét liền là phần đã chạy được, nét đứt là phần dự kiến.
 2. **Nguồn port-calls (REST):** danh sách lượt ghé cảng, có ETA/ETD (dự kiến) và ATA/ATD (thực tế). Tải lại mỗi 10 phút.
 3. **`survey.collect`:** nhận cả hai nguồn, gắn thời điểm nhận và lưu nguyên bản, không sửa nội dung.
 4. **`survey.report`:** đọc lại dữ liệu gốc để đếm tin, tàu, tin trễ/trùng/sai thứ tự và tỉ lệ khớp tàu giữa hai nguồn.
-5. **Dự kiến:** Spark lọc trùng, xử lý tin trễ và phát ra sự kiện neo/cập/rời. Sự kiện dùng để cảnh báo ngay, và mỗi đêm được so với ATA/ATD.
+5. **`streaming.publish`:** đọc theo file gốc, gắn mỗi lượt ghé vào đúng tàu rồi đẩy vào Kafka.
+6. **`streaming.detect`:** Spark giữ trạng thái từng tàu, phát ra sự kiện neo/cập/rời và cảnh báo tàu trễ. Tàu mất tín hiệu vẫn tới giờ hẹn nhờ timer theo thời gian dữ liệu.
+7. **`streaming.lake`:** ghi mọi tin, sự kiện và cảnh báo vào Iceberg.
+8. **`reconcile/`:** Airflow chạy mỗi đêm: tải ATA/ATD mới, so với sự kiện của 3 ngày gần nhất, dựng bảng và kiểm tra bằng dbt (DuckDB).
+
+![Luồng streaming](docs/img/streaming.svg)
 
 ### Bên trong bộ thu
 
@@ -67,6 +73,39 @@ uv sync
 .venv/bin/python -m rules.replay data/<lần_thu>            # phát lại, chạy thử cả cảnh báo trễ
 ```
 
+### Chạy cả luồng streaming
+
+Cần thêm khoảng 6 GB RAM và 1,5 GB đĩa. Có Docker thì dùng `docker compose up -d --wait` thay cho hai lệnh `kafka-local.sh`.
+
+```bash
+uv sync --group streaming
+streaming/kafka-local.sh install                           # tải Java 17 và Kafka vào ~/.cache, Linux x86-64
+streaming/kafka-local.sh start
+
+# phát lại một lần thu, rồi so Spark với bản Python
+.venv/bin/python -m streaming.publish data/<lần_thu> --suffix .thu
+.venv/bin/python -m streaming.detect --ports data/<lần_thu>/reference/ports.json.gz --suffix .thu --max-offsets 2500 --once
+.venv/bin/python -m streaming.check data/<lần_thu> --suffix .thu
+
+# trực tiếp: mỗi lệnh một cửa sổ, trong lúc survey.collect đang chạy
+.venv/bin/python -m streaming.publish data/<lần_thu> --follow
+.venv/bin/python -m streaming.detect --ports data/<lần_thu>/reference/ports.json.gz
+.venv/bin/python -m streaming.lake
+```
+
+### Đối soát mỗi đêm
+
+```bash
+uv sync --group reconcile
+.venv/bin/python -m survey.fetch_calls --days 5            # tải ATA/ATD mới
+.venv/bin/python -m reconcile.export --days 3              # so với sự kiện, ghi work/reconcile/
+.venv/bin/dbt build --project-dir reconcile/dbt --profiles-dir reconcile/dbt
+
+reconcile/airflow-local.sh install                         # hoặc để Airflow chạy cả ba bước
+reconcile/airflow-local.sh once                            # chạy một lần
+reconcile/airflow-local.sh start                           # giao diện web và lịch 02:00 UTC mỗi đêm
+```
+
 Kiểm tra code: `.venv/bin/ruff check .` và `.venv/bin/python -m pytest -q`.
 
 ## Giới hạn của dữ liệu
@@ -81,7 +120,10 @@ Kiểm tra code: `.venv/bin/ruff check .` và `.venv/bin/python -m pytest -q`.
 
 ```
 survey/      thu dữ liệu và báo cáo
-rules/       quy tắc neo/cập/rời và phần so với ATA/ATD
+rules/       quy tắc neo/cập/rời, cảnh báo trễ, phần so với ATA/ATD; Python thuần
+streaming/   Kafka, Spark, Iceberg
+reconcile/   đối soát mỗi đêm: Airflow, dbt
+compose.yml  Kafka chạy bằng Docker
 tests/       kiểm thử
 docs/        sơ đồ, tài liệu thiết kế
 .claude/     skill và hook cho Claude Code

@@ -1,7 +1,7 @@
 # Hướng dẫn làm tiếp
 
 Dành cho chủ dự án, tự làm được mà không cần Claude. Viết ngày 26/12/2026.
-Mọi lệnh chạy trong thư mục dự án. Lệnh ở mục 1 đã được chạy thử; mục 3 thì **chưa**, vì máy chưa có Docker.
+Mọi lệnh chạy trong thư mục dự án. Các lệnh đã được chạy thử, trừ phần cài Docker ở mục 3 vì máy chưa có Docker.
 
 ## 0. Làm ngay: sao lưu dữ liệu
 
@@ -76,24 +76,19 @@ Nhìn trước hết vào ba con số: tỷ lệ `đúng / (đúng + bỏ sót)`
 
 ## 2. Tiến độ và việc còn lại
 
-**Đã có:** bộ thu, báo cáo chất lượng, quy tắc neo/cập/rời, đánh giá một-một, mã sự kiện và đính chính, lưu/khôi phục trạng thái, cảnh báo trễ, bộ phát lại. Tất cả là Python thuần, có test.
-**Chưa có:** Kafka, Spark, Iceberg, Airflow, dbt, Grafana, CI/CD.
+**Đã có:** bộ thu, báo cáo chất lượng, quy tắc neo/cập/rời, đánh giá một-một, cảnh báo trễ, Kafka, job Spark, ghi Iceberg, đối soát bằng dbt và Airflow, CI.
+**Chưa có:** Grafana.
 
 | Thứ tự | Việc | Xong khi |
 |---|---|---|
 | 1 | Sao lưu `data/` | `diff -r` báo khớp hết |
-| 2 | CI trên GitHub Actions: `uv sync`, `ruff check .`, `pytest` | mỗi lần push có dấu xanh |
-| 3 | Thu 24 giờ ngày thường, đo quy tắc | điền xong bảng ở mục 1, ghi số thật vào README |
-| 4 | Cài Docker, chạy Kafka một node | tạo topic, gửi và nhận được tin thử |
-| 5 | Đẩy dữ liệu vào Kafka từ `rules.replay.merged()` | số tin mỗi topic bằng số tin đọc được từ file |
-| 6 | Thử riêng timer của Spark (mục 7 của [thiet-ke-streaming.md](thiet-ke-streaming.md)) | tàu im lặng vẫn tới giờ hẹn nhờ tin của tàu khác |
-| 7 | Job Spark bọc `VesselStream` và `VesselAlerts` | trùng từng `(event_id, revision)` với `rules.replay --json`, và báo số tin trễ |
-| 8 | Tắt ngang job rồi chạy lại | sau khi bỏ trùng theo mã: không thiếu, không thừa |
-| 9 | Ghi Iceberg | số dòng bronze bằng số tin trong Kafka |
-| 10 | Airflow và dbt đối soát mỗi đêm | chạy được một đêm, dbt test đạt |
-| 11 | Grafana | xem được sự kiện, cảnh báo và kết quả đối soát; có dòng ghi nguồn Fintraffic |
+| 2 | Thu 24 giờ ngày thường, đo quy tắc | điền xong bảng ở mục 1, ghi số thật vào README |
+| 3 | Chạy trực tiếp cả luồng trong 24 giờ đó | `streaming.check` trên lần thu mới: không thiếu, không thừa sự kiện |
+| 4 | Bật đối soát mỗi đêm: `reconcile/airflow-local.sh start`, mở http://127.0.0.1:8080 và bật DAG `doi_soat_moi_dem`; máy phải mở lúc 02:00 UTC (9 giờ sáng Việt Nam) | lần chạy theo lịch có dấu xanh |
+| 5 | Grafana | xem được sự kiện, cảnh báo, đối soát; có dòng ghi nguồn Fintraffic |
+| 6 | Dọn Iceberg mỗi đêm: gộp file nhỏ, xóa snapshot cũ | số file không tăng mãi |
 
-Việc 2 làm được ngay và có ích cho CV. Nếu ít thời gian, dừng ở việc 7 đã là một dự án streaming trọn vẹn.
+Dừng ở việc 2 đã là một dự án streaming trọn vẹn để đưa vào CV.
 
 Sau mỗi việc:
 ```bash
@@ -102,9 +97,20 @@ git status                                   # không được thấy data/, wor
 git add <file> && git commit -m "..." && git push
 ```
 
-## 3. Docker và Kafka (CHƯA chạy thử)
+## 3. Kafka, Spark và Iceberg
 
-Theo tài liệu [Docker cho Ubuntu](https://docs.docker.com/engine/install/ubuntu/), [thư mục dữ liệu Docker](https://docs.docker.com/engine/daemon/) và [ảnh Kafka chính thức](https://hub.docker.com/r/apache/kafka). Nếu khác với tài liệu hiện hành thì làm theo tài liệu.
+### Không cần Docker (đã chạy thử)
+Các lệnh ở mục "Chạy cả luồng streaming" trong [README](../README.md). Lưu ý:
+
+- Dữ liệu Kafka, checkpoint và Iceberg nằm ở `~/.cache/finland-port-ais`. **Đừng xóa khi job đang chạy.**
+- `--suffix .thu` tách lần chạy thử khỏi dữ liệu thật. Muốn thử lại từ đầu thì đổi sang hậu tố khác.
+- Bộ đẩy chỉ tiếp chỗ cũ khi có `--follow`. Không có `--follow` thì chạy hai lần là gửi hai lần.
+- `streaming.check` có thể thiếu cảnh báo nếu `--max-offsets` lớn. Thiếu **sự kiện** mới là lỗi.
+- Đổi ngưỡng trong `Config` hoặc `AlertConfig` thì job báo lỗi và dừng: phải chạy lại với checkpoint mới.
+- Dừng Kafka: `streaming/kafka-local.sh stop`.
+
+### Dùng Docker (chưa chạy thử trên máy này)
+`compose.yml` đã được thử trên GitHub Actions. Cách cài theo tài liệu [Docker cho Ubuntu](https://docs.docker.com/engine/install/ubuntu/) và [thư mục dữ liệu Docker](https://docs.docker.com/engine/daemon/). Nếu khác với tài liệu hiện hành thì làm theo tài liệu.
 
 ### Cài Docker
 ```bash
@@ -146,27 +152,26 @@ sudo du -sh /home/containerd-data            # phải lớn hơn 0
 
 Lệnh `docker` cần `sudo`. Thêm mình vào nhóm `docker` thì tiện hơn, nhưng nhóm này có quyền ngang quản trị máy.
 
-### Chạy Kafka
+### Chạy Kafka bằng Docker
+Dừng bản không dùng Docker trước, vì cả hai cùng dùng cổng 9092.
+
 ```bash
-sudo docker run -d --name broker -p 127.0.0.1:9092:9092 apache/kafka:4.3.2
-sudo docker exec --workdir /opt/kafka/bin broker ./kafka-topics.sh \
-  --bootstrap-server localhost:9092 --create --topic ais.location --partitions 4
-sudo docker exec --workdir /opt/kafka/bin broker ./kafka-topics.sh --bootstrap-server localhost:9092 --list
+streaming/kafka-local.sh stop
+sudo docker compose up -d --wait
+sudo docker compose down          # dừng, giữ dữ liệu; thêm -v là xóa hết
 ```
 
-- `127.0.0.1:` để máy khác trong mạng không vào được Kafka.
-- Cách chạy này chỉ để thử: xóa container là mất dữ liệu. Khi làm thật thì viết `docker-compose.yml` có volume.
-- Khi Spark cũng chạy trong Docker, nó không gọi được `localhost:9092`. Lúc đó cần thêm một listener cho mạng nội bộ của Docker.
+Container khác trong cùng compose gọi Kafka ở `kafka:19092`, không phải `localhost:9092`.
 
-### Phiên bản dự kiến
-Spark 4.1.4, `iceberg-spark-runtime-4.1_2.13:1.12.0`, `spark-sql-kafka-0-10_2.13:4.1.4`, Kafka 4.3.2. Bộ này chọn theo tài liệu, **chưa chạy thử cùng nhau**. Đừng dùng Spark 4.2 hay 4.3 khi Iceberg chưa có bản tương ứng.
+### Phiên bản
+Spark 4.1.4, Iceberg 1.12.0, Kafka 4.3.2, Java 17: đã chạy được cùng nhau. Đừng dùng Spark 4.2 hay 4.3 khi Iceberg chưa có bản tương ứng.
 
 ## 4. Câu hỏi phỏng vấn hay gặp
 
 Nói đúng phần đã làm. Với phần chưa làm, nói "đã thiết kế, chưa xây".
 
 **Dự án làm gì?**
-Nhận tín hiệu AIS trực tiếp của tàu quanh Phần Lan, nhận ra tàu cập và rời cảng sau khoảng 2 phút, rồi so với giờ thực tế do cảng và đại lý ghi. Phần thu, quy tắc, đánh giá và cảnh báo đã chạy trên dữ liệu thật. Kafka, Spark, Iceberg mới ở mức thiết kế.
+Nhận tín hiệu AIS trực tiếp của tàu quanh Phần Lan, nhận ra tàu cập và rời cảng sau khoảng 2 phút, rồi so với giờ thực tế do cảng và đại lý ghi. Dữ liệu đi qua Kafka, Spark Structured Streaming rồi vào Iceberg, chạy trên một máy. Mỗi đêm Airflow và dbt so lại với ATA/ATD. Grafana chưa làm.
 
 **Kết quả ra sao?**
 Trên 10 giờ dữ liệu, 957.747 tin: tìm được 13/13 lần cập và 14/14 lần rời quan sát được; 9/13 lần cập và 14/14 lần rời lệch không quá 5 phút. Nói luôn hạn chế: ngưỡng được chọn trên chính dữ liệu đó, mẫu nhỏ, lại vào đêm Giáng sinh. *(Có số đo mới thì thay vào đây.)*
@@ -193,13 +198,19 @@ Trong mỗi batch thì sắp theo thời gian. Tin trễ qua batch thì không d
 Sự kiện có `event_id` cố định và `revision` tăng dần. Đính chính giữ nguyên mã, nơi nhận lấy bản có `revision` lớn nhất và không báo lại lần hai.
 
 **Làm sao đảm bảo không trùng, không mất?**
-Theo thiết kế: Spark nhớ offset và trạng thái trong checkpoint, ghi ra Kafka ít nhất một lần, nơi nhận bỏ trùng theo `(event_id, revision)`. Phần lưu và khôi phục trạng thái đã thử trên 683 tàu, kết quả không đổi. Phần Spark chưa làm.
+Spark nhớ offset và trạng thái trong checkpoint, ghi ra Kafka ít nhất một lần, nơi nhận bỏ trùng theo `(event_id, revision)`. Tôi đã `kill -9` job 4 lần đúng lúc batch đang ghi dở: 19 sự kiện bị gửi lặp, nhưng sau khi bỏ trùng thì đủ 885/885, không thiếu và không sai.
 
 **Tàu mất tín hiệu thì cảnh báo trễ hoạt động thế nào?**
-Giờ hẹn chạy theo thời gian dữ liệu, do mọi tàu cùng đẩy, nên tàu im lặng vẫn tới hạn và được ghi là "mất tín hiệu". Nếu cả nguồn mất thì thời gian đứng yên, không có cảnh báo sai hàng loạt. Đã chạy trong bản mô phỏng Python, chưa thử trên Spark.
+Giờ hẹn chạy theo thời gian dữ liệu, do mọi tàu cùng đẩy, nên tàu im lặng vẫn tới hạn và được ghi là "mất tín hiệu". Nếu cả nguồn mất thì thời gian đứng yên, không có cảnh báo sai hàng loạt. Có một lỗi tôi từng mắc ở đây: lượt ghé mang giờ nhận nên vẫn đẩy thời gian đi khi AIS mất; đã sửa để chỉ tin AIS mới đẩy thời gian.
 
 **29 tin mỗi giây thì cần gì Kafka và Spark?**
-Nói thẳng: với lưu lượng này một chương trình Python là đủ. Tôi chọn Kafka và Spark để học và trình bày xử lý luồng có trạng thái. Quy tắc được viết tách khỏi Spark, nên có thể chạy theo cách nào cũng được.
+Nói thẳng: với lưu lượng này một chương trình Python là đủ. Tôi chọn Kafka và Spark để học và trình bày xử lý luồng có trạng thái. Quy tắc được viết tách khỏi Spark, nên có thể chạy theo cách nào cũng được, và nhờ vậy tôi so được hai bản với nhau.
+
+**Làm sao biết job Spark đúng?**
+Tôi phát lại 10 giờ dữ liệu thật qua Kafka và so từng trường của 885 bản ghi với bản Python thuần: trùng hết. Điều này chỉ chứng minh Spark tính giống bản Python; quy tắc đúng hay không thì phải so với ATA/ATD.
+
+**Vì sao chỉ một phân vùng Kafka?**
+Vì watermark tính chung cho cả job. Nếu tách nhiều phân vùng thì khi đọc bù, phân vùng chạy nhanh làm tin của phân vùng chậm thành trễ và bị bỏ. 29 tin/giây thì một phân vùng là đủ.
 
 **Claude đã làm phần nào?**
 Trả lời thật: dùng Claude Code để viết phần lớn mã và tài liệu; mình chọn đề tài, nguồn dữ liệu, ràng buộc và duyệt hướng thiết kế. Vì vậy trước khi phỏng vấn hãy đọc kỹ `rules/detector.py` và tự giải thích được từng bước.

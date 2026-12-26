@@ -11,6 +11,10 @@ dev = [
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",
 ]
+reconcile = [
+    "dbt-core>=1.12",
+    "dbt-duckdb>=1.12",
+]
 streaming = [
     "confluent-kafka>=2.6",
     "protobuf>=6.33",

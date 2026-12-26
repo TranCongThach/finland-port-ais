@@ -8,3 +8,5 @@ __pycache__/
 
 # Dữ liệu phụ tải thêm khi phân tích
 work/
+reconcile/dbt/target/
+logs/

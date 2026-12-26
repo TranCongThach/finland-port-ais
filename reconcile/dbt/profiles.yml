@@ -1,0 +1,7 @@
+port_ais:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('RECONCILE_DB', 'work/reconcile/port_ais.duckdb') }}"
+      threads: 2

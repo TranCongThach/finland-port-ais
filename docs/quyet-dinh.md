@@ -73,8 +73,8 @@ Trạng thái: hướng của mục 1–4 **đã được duyệt** ngày 26/12/
 - **Xem lại khi:** bắt đầu dựng streaming và cần chia tải theo tàu.
 
 ## 11. Hạ tầng: Docker Compose trên máy cá nhân
-Mục 11–15 là **đề xuất, chủ dự án chưa chốt** và chưa có gì được cài hay dựng. Chi tiết ở [thiet-ke-streaming.md](thiet-ke-streaming.md).
-- **Đề xuất:** Docker Compose; Kafka một node chế độ KRaft; Spark chạy `local`.
+Mục 11–16 do Claude đề xuất và dùng để dựng ngày 26/12/2026, khi chủ dự án yêu cầu triển khai tiếp; chủ dự án chưa xem lại từng mục. Chi tiết ở [thiet-ke-streaming.md](thiet-ke-streaming.md).
+- **Đề xuất:** Docker Compose; Kafka một node chế độ KRaft; Spark chạy `local`. Máy hiện chưa có Docker nên tạm chạy Kafka trực tiếp bằng `streaming/kafka-local.sh`.
 - **Phương án khác:** dịch vụ cloud; Kubernetes; cụm nhiều node.
 - **Lý do:** không tốn tiền, ai cũng dựng lại được từ repo. Lưu lượng nhỏ nên nhiều node chỉ thêm việc vận hành.
 - **Căn cứ:** trung bình 29 tin/giây, p99 41 tin/giây, khoảng 0,8 GB dữ liệu thô chưa nén mỗi ngày. Máy có 16 luồng CPU, 14 GB RAM (khoảng 9 GB còn dùng được).
@@ -86,7 +86,7 @@ Mục 11–15 là **đề xuất, chủ dự án chưa chốt** và chưa có g�
 - **Phương án khác:** Spark 4.3.0 mới nhất; Spark 3.5.
 - **Lý do:** Iceberg quyết định trần phiên bản Spark. Spark 3.5 không có `transformWithState`, thứ cần cho timer. Kafka 4.3.2 là bản vá thứ hai của nhánh 4.3, còn 4.4.0 là bản đầu của nhánh mới.
 - **Căn cứ:** Iceberg 1.12.0 hỗ trợ Spark 3.5, 4.0 và 4.1, chưa có bản cho 4.2 hay 4.3. Tài liệu Spark yêu cầu broker từ 0.10 trở lên.
-- **Chưa kiểm chứng:** bộ phiên bản này chưa được chạy thử cùng nhau.
+- **Đã kiểm chứng:** bộ phiên bản này chạy được cùng nhau trên dữ liệu thật.
 - **Xem lại khi:** Iceberg có bản cho Spark mới hơn.
 
 ## 13. Một toán tử có trạng thái cho cả sự kiện và cảnh báo
@@ -94,7 +94,8 @@ Mục 11–15 là **đề xuất, chủ dự án chưa chốt** và chưa có g�
 - **Phương án khác:** (a) hai job, job cảnh báo dùng timer theo giờ máy; (b) Airflow quét bảng vài phút một lần; (c) viết dịch vụ Python riêng, không dùng Spark.
 - **Lý do:** thời gian sự kiện được đẩy bởi mọi tàu, nên tàu im lặng vẫn tới hạn cảnh báo; nguồn mất hẳn thì đồng hồ dừng, không báo trễ sai hàng loạt; phát lại dữ liệu cũ cho cùng kết quả.
 - **Đánh đổi:** một toán tử ôm nhiều việc hơn. Với lưu lượng này (c) đơn giản hơn; chọn Spark vì đây còn là dự án để học và trình bày xử lý luồng.
-- **Xem lại khi:** thử nghiệm cho thấy timer không chạy đúng như thiết kế.
+- **Đã kiểm chứng:** timer chạy đúng cho tàu im lặng.
+- **Xem lại khi:** một toán tử không kịp xử lý.
 
 ## 14. Đính chính bằng `event_id` và `revision`
 - **Đề xuất:** đính chính giữ nguyên `event_id`, tăng `revision`; lịch sử chỉ ghi thêm, bảng hiện tại ghi đè theo `event_id`.
@@ -109,3 +110,11 @@ Mục 11–15 là **đề xuất, chủ dự án chưa chốt** và chưa có g�
 - **Lý do:** nhiều tàu trong port-calls ở ngoài vùng phủ AIS, báo hết thì người nhận sẽ bỏ qua mọi cảnh báo.
 - **Căn cứ:** mô phỏng 10 giờ cho 5 cảnh báo, cả 5 hợp với dữ liệu. Mẫu quá nhỏ để kết luận.
 - **Xem lại khi:** có 24 giờ dữ liệu mới.
+
+## 16. Một topic đầu vào, một phân vùng
+- **Chọn:** gộp vị trí và lượt ghé vào `vessel.input` với một phân vùng; bộ đẩy đọc theo file gốc.
+- **Phương án khác:** hai topic, nhiều phân vùng như bản nháp đầu; bộ thu gửi thẳng vào Kafka.
+- **Lý do:** watermark tính chung cho cả job. Khi đọc bù, phân vùng chạy nhanh hơn sẽ làm tin của phân vùng kia thành trễ và bị bỏ. Đọc theo file thì Kafka hỏng cũng không ảnh hưởng việc thu.
+- **Căn cứ:** 29 tin/giây; phát lại 10 giờ mất dưới 30 giây.
+- **Đánh đổi:** không mở rộng được bằng cách thêm phân vùng; chậm thêm khoảng 10 giây.
+- **Xem lại khi:** lưu lượng tăng hàng trăm lần.

@@ -11,12 +11,16 @@ Dự án cá nhân Data Engineer. Trả lời người dùng bằng tiếng Vi�
 - Dữ liệu theo CC BY 4.0; nơi hiển thị phải ghi "Source: Fintraffic / digitraffic.fi, license CC 4.0 BY".
 
 ## Kiến trúc
-- Hiện có: `survey/collect.py` (thu thử, lưu gốc) và `survey/report.py` (đo chất lượng).
-- Dự kiến, CHƯA dựng: MQTT -> Kafka -> Spark Structured Streaming -> Iceberg; cảnh báo real-time; Airflow + dbt đối soát mỗi đêm với ATA/ATD; Grafana; CI/CD.
+- `survey/`: thu, lưu gốc, đo chất lượng. `rules/`: quy tắc, cảnh báo, mô phỏng; Python thuần, không phụ thuộc Spark.
+- `streaming/`: `publish` (file gốc -> Kafka), `detect` (Spark), `lake` (Iceberg), `check` (so với bản Python). Mọi quy tắc nằm ở `rules/job.py`, không viết quy tắc trong `streaming/`.
+- `reconcile/`: `export` (dùng lại `rules.evaluate`), dbt trên DuckDB, DAG Airflow. Kết quả ở `work/reconcile/`.
+- CHƯA dựng: Grafana.
 
 ## Lệnh
 - `uv sync` · `.venv/bin/ruff check .` · `.venv/bin/python -m pytest -q`
 - Thu và báo cáo: xem skill `khao-sat-ais`.
+- Streaming: `uv sync --group streaming`, `streaming/kafka-local.sh start`, `KAFKA_TEST=1 .venv/bin/python -m pytest -q -n0 tests/test_streaming.py`.
+- Đối soát: `uv sync --group reconcile`, `reconcile/airflow-local.sh once`.
 - Hook tự chạy ruff và pytest sau khi sửa `.py` bằng Edit/Write; sửa qua Bash thì phải tự chạy.
 
 ## Đặc điểm nguồn dữ liệu

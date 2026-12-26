@@ -1,0 +1,21 @@
+models:
+  - name: fct_reconciliation
+    columns:
+      - name: outcome_id
+        data_tests: [unique, not_null]
+      - name: day
+        data_tests: [not_null]
+      - name: mmsi
+        data_tests: [not_null]
+      - name: outcome
+        data_tests:
+          - accepted_values:
+              arguments: {values: [hit, missed, excluded, extra]}
+      - name: kind
+        data_tests:
+          - accepted_values:
+              arguments: {values: [berth, leave_berth, anchor, leave_anchor]}
+  - name: daily_quality
+    columns:
+      - name: day
+        data_tests: [not_null]

@@ -1,8 +1,8 @@
 # Thiết kế phần streaming
 
-**Trạng thái: bản nháp.** Đã có phần Python thuần: `rules/stream.py`, `rules/alerts.py` và bộ phát lại `rules/replay.py`; chưa có code Kafka/Spark và chưa cài gì. Hạ tầng và phiên bản là đề xuất, chủ dự án chưa chốt; lý do ở mục 11–14 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
+**Trạng thái:** Kafka, job Spark và phần ghi Iceberg đã chạy trên dữ liệu thật (`streaming/`, kết quả ở mục 11). Đối soát mỗi đêm cũng đã chạy (`reconcile/`). PostgreSQL và Grafana chưa dựng. Lý do lựa chọn ở mục 11–16 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
 
-![Luồng streaming dự kiến](img/streaming.svg)
+![Luồng streaming](img/streaming.svg)
 
 ## 1. Mục tiêu
 1. Báo tàu cập, rời, neo trong vòng vài phút, và báo tàu trễ so với ETA/ETD.
@@ -20,18 +20,17 @@
 
 ## 3. Kafka
 
-| Topic | Khóa | Nội dung | Phân vùng | Giữ |
-|---|---|---|---|---|
-| `ais.location` | MMSI | tin gốc kèm `recv_ts` | 4 | 7 ngày |
-| `ais.metadata` | MMSI | tên, IMO, loại tàu | 1 | chỉ giữ bản mới nhất (compact) |
-| `portcalls` | MMSI đang phát | một lượt ghé kèm `fetched_at` | 1 | 7 ngày |
-| `vessel.events` | `event_id` | sự kiện và đính chính | 1 | 30 ngày |
-| `vessel.alerts` | `alert_id` | cảnh báo | 1 | 30 ngày |
-| `ais.invalid` | không có | tin không đọc được, kèm lý do | 1 | 7 ngày |
+| Topic | Khóa | Nội dung | Giữ |
+|---|---|---|---|
+| `vessel.input` | MMSI | tin đầu vào theo tàu: `fix` (vị trí), `call` (lượt ghé), `drop` (bỏ lượt ghé gắn nhầm tàu) | 7 ngày |
+| `vessel.events` | `event_id` | sự kiện và đính chính | 30 ngày |
+| `vessel.alerts` | `alert_id` | cảnh báo | 30 ngày |
+| `vessel.metrics` | MMSI hoặc `job` | số tin trễ | 7 ngày |
 
-- **Khóa theo MMSI** để mọi tin của một tàu nằm chung phân vùng, giữ được thứ tự.
-- **Ghép IMO sang MMSI làm ở bộ thu** (phần cần thêm), vì nó thấy cả metadata lẫn port-calls. Lượt ghé không tìm ra MMSI vẫn được gửi với khóa `imo:<số>`, và đếm lại thay vì bỏ.
-- Bộ thu vẫn ghi file gốc như hiện nay. Kafka hỏng thì không mất dữ liệu, và có thể phát lại từ file.
+- **Một topic đầu vào, một phân vùng**, thay cho `ais.location` và `portcalls` tách riêng như bản nháp. Vị trí và lượt ghé phải giữ đúng thứ tự với nhau: khi đọc bù, topic nào chạy trước sẽ đẩy watermark lên và làm tin của topic kia thành trễ. Một phân vùng đủ cho 29 tin/giây; job đã đọc được hơn 30.000 tin/giây khi phát lại.
+- **Ghép IMO sang MMSI làm trước Kafka** (`CallRouter`), vì ở đó thấy mọi tàu. Lượt ghé không rõ tàu được đếm.
+- Bộ đẩy đọc theo file gốc đang được ghi (`--follow`), nên bản gốc luôn có trước. Đổi lại, dữ liệu vào Kafka chậm thêm khoảng 10 giây.
+- Bộ đẩy bị ngắt rồi chạy lại thì đọc tin cuối trong Kafka và tiếp từ đó.
 - Producer bật `enable.idempotence` và `acks=all`.
 
 ## 4. Thứ tự và tin trễ
@@ -43,7 +42,11 @@
 
 Trong 957.747 tin đã thu không có tin nào sai thứ tự và tin trễ nhất là 27 giây, nên không cần giữ tin lại để chờ. Chờ sẽ làm mọi cảnh báo chậm đi chỉ để phòng một việc chưa từng thấy. Nếu `late_fixes` vượt 0,1% thì xem lại (tạm thời).
 
-**Watermark 2 phút** (tạm thời) đặt **sau khi** gộp hai luồng, để port-calls thưa tin không giữ đồng hồ lại. Tin có `time` vượt quá giờ nhận 60 giây bị đưa vào `ais.invalid`, vì một đồng hồ sai trên tàu có thể đẩy watermark đi trước cả hệ thống.
+**Watermark 2 phút** (tạm thời) đặt **sau khi** gộp hai luồng, để port-calls thưa tin không giữ đồng hồ lại. Tin có `time` vượt quá giờ nhận 60 giây hoặc thiếu trường bị bỏ và đếm, vì một đồng hồ sai trên tàu có thể đẩy watermark đi trước cả hệ thống.
+
+Lượt ghé mang thời gian của tin AIS mới nhất, **không** mang giờ nhận. Nếu dùng giờ nhận thì khi mất AIS mà REST vẫn chạy, watermark vẫn đi tiếp và sinh loạt cảnh báo "mất tín hiệu" sai.
+
+Spark tự bỏ tin trễ hơn watermark trước khi tới toán tử, nên phải đếm riêng qua `numRowsDroppedByWatermark`. Bản mô phỏng bỏ các tin này theo cùng cách.
 
 ## 5. Toán tử có trạng thái
 Dùng `transformWithState` (giao diện Row, khóa là MMSI, `TimeMode` theo thời gian sự kiện). Tài liệu Spark khuyên dùng giao diện này khi có nhiều khóa.
@@ -52,21 +55,17 @@ Dùng `transformWithState` (giao diện Row, khóa là MMSI, `TimeMode` theo th�
 mỗi micro-batch, với mỗi tàu:
   đọc trạng thái → dựng lại VesselTracker
   sắp các dòng theo (time, offset)
-  dòng AIS       → feed() → sự kiện
-  dòng port-call → cập nhật lượt ghé, đặt lại timer ETA/ETD
+  tin "fix"         → feed() → sự kiện
+  tin "call", "drop" → cập nhật hoặc bỏ lượt ghé, đặt lại timer ETA/ETD
   ghi trạng thái, trả ra sự kiện và cảnh báo
 khi timer tới hạn:
   kiểm tra tàu đã cập/rời chưa → cảnh báo nếu chưa
 ```
 
-`rules/detector.py` được dùng nguyên trạng. Phần bọc Spark chỉ chuyển đổi dữ liệu, không chứa quy tắc nào, nên quy tắc vẫn test được mà không cần Spark. Lớp `Pipeline` trong `rules/replay.py` là bản mô phỏng bằng Python của toán tử này.
+`rules/detector.py` được dùng nguyên trạng. Phần bọc Spark chỉ chuyển đổi dữ liệu, không chứa quy tắc nào, nên quy tắc vẫn test được mà không cần Spark. Bản mô phỏng (`Pipeline` trong `rules/replay.py`) và job Spark (`streaming/detect.py`) dùng chung `CallRouter` và `VesselJob` trong `rules/job.py`.
 
 ### Lưu và khôi phục trạng thái
-| Biến trạng thái | Kiểu | Nội dung |
-|---|---|---|
-| `tracker` | ValueState | trạng thái `VesselTracker` dạng JSON, kèm `state_version` và mã băm của `Config` |
-| `open_calls` | MapState | `portCallId` → ETA, ETD, ATA, ATD, cảng, `fetched_at` |
-| `alerts_sent` | MapState | `alert_id` → thời điểm đã gửi |
+Mỗi tàu có một `ValueState` gồm hai trường: trạng thái `VesselJob` dạng JSON (quy tắc, lượt ghé, cảnh báo đã xử lý, mã băm của `Config`) và timer đang đặt.
 
 - `to_state()`/`from_state()` đã có. Lưu rồi khôi phục qua JSON cho đúng các sự kiện như chạy liền mạch: thử trên 683 tàu với 60 tin mỗi lần lưu, và trên 57 tàu với lưu sau **mỗi** tin. Trạng thái lớn nhất của một tàu khoảng 56 KB.
 - Trạng thái nằm trong RocksDB và được checkpoint cùng offset Kafka và timer. Khởi động lại thì tiếp tục từ batch cuối đã hoàn tất.
@@ -125,62 +124,70 @@ Logic nằm trong `rules/alerts.py`, test được không cần Spark. Mô phỏ
 
 Cả 5 đều hợp với dữ liệu, nhưng mẫu quá nhỏ và chưa đếm được những lần trễ bị bỏ sót.
 
-**Phải thử trước khi viết tiếp:** timer có chạy cho một tàu không có tin mới hay không, chỉ nhờ watermark do tàu khác đẩy. Nếu không, lùi về phương án timer theo giờ máy.
+**Đã thử trên Spark:** timer chạy cho tàu không có tin mới, nhờ watermark do tàu khác đẩy, và không báo lại lần hai. Spark dùng watermark của batch **trước**, nên cảnh báo chậm hơn bản mô phỏng khoảng một batch.
+
+**Khi đọc bù** với batch lớn, tàu có thể đã cập hoặc rời trong lúc chờ. Khi đó cảnh báo cũ không được gửi nữa. Đây là chủ ý: báo một việc đã xong chỉ gây nhiễu.
 
 ## 8. Iceberg
 
-| Bảng | Ghi bởi | Kiểu ghi | Phân vùng |
-|---|---|---|---|
-| `bronze.ais_location` | Spark, mỗi phút | ghi thêm | ngày của `recv_ts` |
-| `bronze.port_calls` | Spark, mỗi phút | ghi thêm, giữ mọi `fetched_at` | ngày của `fetched_at` |
-| `silver.event_history` | Spark, mỗi phút | ghi thêm mọi `revision` | tháng của `event_time` |
-| `silver.events` | dbt, mỗi đêm | bản có `revision` lớn nhất của mỗi `event_id` | tháng của `event_time` |
-| `silver.alerts` | Spark, mỗi phút | ghi thêm | tháng |
-| `gold.reconciliation` | dbt, mỗi đêm | ghép sự kiện với ATA/ATD | tháng |
+Đã có (`streaming/lake.py`), phân vùng theo ngày ghi vào Kafka:
+
+| Bảng | Nội dung |
+|---|---|
+| `port_ais.input` | mọi tin đầu vào |
+| `port_ais.events` | mọi `revision` của sự kiện |
+| `port_ais.alerts` | cảnh báo |
+
+Chưa có: bảng sự kiện mới nhất, và bảng port-calls theo từng lần tải.
 
 - Iceberg khuyên khoảng ghi tối thiểu 1 phút, nên job ghi bảng chạy **tách** khỏi job phát hiện (10 giây một lần, tạm thời). Cảnh báo không phải chờ Iceberg.
-- Ghi thêm ở tầng bronze và silver để tránh `MERGE` trong luồng. Kết quả luồng đọc từ Kafka có thể trùng, nên dbt bỏ trùng theo `(event_id, revision)`.
-- Mỗi đêm gộp file nhỏ và xóa snapshot cũ.
-- Catalog: JDBC trên PostgreSQL, dùng chung với Airflow. Grafana đọc các bảng phục vụ trong PostgreSQL: job ghi bảng cập nhật sự kiện và cảnh báo mỗi phút (ghi đè theo mã nên bản trùng không gây hại), dbt cập nhật kết quả đối soát mỗi đêm.
-- `bronze.port_calls` giữ mọi lần tải để tính được **"lúc đó hệ thống biết gì"**. Đây là cách sửa hạn chế của lần đánh giá hiện tại, vốn dùng bản port-calls tải sau.
+- Chỉ ghi thêm để tránh `MERGE` trong luồng. Kết quả luồng đọc từ Kafka có thể trùng, nên dbt bỏ trùng theo `(event_id, revision)`.
+- Chưa làm: mỗi đêm gộp file nhỏ và xóa snapshot cũ. Ghi mỗi phút sẽ sinh nhiều file nhỏ.
+- Catalog hiện là kiểu thư mục, đủ cho một máy. Khi có Airflow cùng ghi thì chuyển sang JDBC trên PostgreSQL. Dự kiến Grafana đọc các bảng phục vụ trong PostgreSQL: job ghi bảng cập nhật sự kiện và cảnh báo mỗi phút (ghi đè theo mã nên bản trùng không gây hại), dbt cập nhật kết quả đối soát mỗi đêm.
+- `port_ais.input` giữ mọi thay đổi của lượt ghé để tính được **"lúc đó hệ thống biết gì"**. Đây là cách sửa hạn chế của lần đánh giá hiện tại, vốn dùng bản port-calls tải sau.
 
 ## 9. Đối soát mỗi đêm
-1. Tải lại port-calls của 3 ngày gần nhất.
-2. Chạy lại `rules` trên `bronze.ais_location`, so với sự kiện trực tiếp: phải trùng nhau trừ phần do tin trễ.
-3. Ghép một-một với ATA/ATD như `rules.evaluate`, theo từng loại, kể cả sự kiện thừa và "không xác định cảng".
-4. dbt test: `event_id` không trùng, `detected_time ≥ event_time`, mỗi lần rời có tối đa một lần cập tương ứng.
+Đã có trong `reconcile/`, chạy bằng DAG `doi_soat_moi_dem`:
 
-## 10. Hạ tầng đề xuất
+1. `survey.fetch_calls` tải lại port-calls.
+2. `reconcile.export` chạy lại quy tắc trên dữ liệu gốc của 3 ngày gần nhất, ghép một-một bằng chính `rules.evaluate`, ghi mỗi ngày một file. Tính lại 3 ngày vì ATA/ATD hay được nhập muộn. File của ngày cũ hơn được giữ nguyên.
+3. dbt dựng `fct_reconciliation` (từng mốc, từng sự kiện thừa) và `daily_quality` (theo ngày, theo loại), rồi kiểm tra: mã không trùng, `detected_time ≥ event_time`, mỗi sự kiện chỉ ghép một mốc và lệch không quá 60 phút.
+
+Dùng DuckDB vì không cần chạy thêm dịch vụ nào. **Chưa có:** bước tự so kết quả trực tiếp với kết quả tính lại; hiện làm tay bằng `streaming.check`.
+
+## 10. Hạ tầng
 | Thành phần | Phiên bản | RAM dự trù |
 |---|---|---|
 | Kafka, một node KRaft | 4.3.2 | 1 GB |
 | Spark `local` | 4.1.4, Java 17 | 3 GB |
 | Iceberg | 1.12.0 (`iceberg-spark-runtime-4.1_2.13`) | trong Spark |
 | PostgreSQL, Grafana | chọn khi dựng | 1 GB |
-| Airflow | chọn khi dựng, chỉ bật khi cần | 2 GB |
+| Airflow | 3.4.1, chỉ bật khi cần | 2 GB |
+| dbt | 1.12 với DuckDB 2.0 | dưới 1 GB |
 
-RAM là **ước lượng, chưa đo**. Máy có 14 GB, lúc kiểm tra còn dùng được khoảng 9 GB.
+RAM là **ước lượng**, trừ khi ghi khác. Bộ phiên bản Kafka, Spark và Iceberg trên **đã chạy được cùng nhau**.
 
-- **Máy chưa có Docker và Java.** Dùng Docker thì không cần cài Java riêng.
-- Phân vùng `/`, nơi Docker lưu mặc định, chỉ còn 14 GB; `/home` còn 49 GB. Riêng ảnh Spark đã khoảng 0,8 GB **khi nén**. Nên đặt thư mục dữ liệu của Docker trên `/home`.
-- Không đặt checkpoint, dữ liệu Kafka hay Iceberg trên ổ dự án, vì đó là NTFS. Dùng volume của Docker.
+- Máy chưa có Docker, nên Kafka và Java chạy từ bản tải chính thức qua `streaming/kafka-local.sh`. `compose.yml` được thử trong CI trên GitHub, chưa thử trên máy này.
+- Dữ liệu Kafka, checkpoint và Iceberg nằm ở `~/.cache/finland-port-ais`, không đặt trên ổ dự án vì đó là NTFS.
+- Nếu dùng Docker: phân vùng `/` chỉ còn 14 GB nên phải chuyển dữ liệu Docker sang `/home`.
 
-## 11. Thứ tự làm
-| Bước | Việc | Xong khi |
+## 11. Kết quả
+| Bước | Trạng thái | Kết quả trên 10 giờ dữ liệu thật |
 |---|---|---|
-| 1 (xong) | `to_state()`/`from_state()`, phần bọc `event_id`/`revision`, Python thuần | lưu và khôi phục sau mỗi tin vẫn cho cùng sự kiện |
-| 2 | Docker Compose với Kafka; đẩy dữ liệu từ `rules.replay.merged()`, vốn trộn AIS và port-calls theo giờ nhận và chỉnh được tốc độ | số tin trong Kafka bằng số tin trong file |
-| 3 | Job phát hiện bằng Spark | trùng từng `(event_id, revision)` với `rules.replay --json` trên 10 giờ, và báo `late_fixes` |
-| 4 | Thử tắt đột ngột rồi chạy lại | không mất, không trùng sau khi bỏ trùng theo mã |
-| 5 | Timer và cảnh báo trễ trên Spark (logic đã có) | thử được cả ca tàu im lặng và ca nguồn mất |
-| 6 | Iceberg, sau đó Airflow và dbt | đối soát đêm chạy được |
+| Đẩy vào Kafka | xong | 957.747 tin vị trí, bằng số tin trong file |
+| Job Spark | xong | 885/885 bản ghi sự kiện trùng khớp từng trường với bản Python; 0 tin trễ |
+| Cảnh báo | xong | 5/5 với batch 2.500 tin; 4/5 với 6.000 và 3/5 với 40.000, do đọc bù (mục 7) |
+| `kill -9` 4 lần giữa batch | xong | 19 sự kiện gửi lặp; bỏ trùng theo mã thì không thiếu, không thừa |
+| Ghi Iceberg | xong | 968.560 dòng, bằng số tin trong Kafka; chạy lại không ghi trùng |
+| Chạy trực tiếp | đang đo | |
+| Airflow và dbt | xong, chưa bật lịch | 9/9 kiểm tra dbt đạt; ngày 25/12: cập 13/13, rời 14/14 |
+| Grafana | chưa làm | |
 
-Bước 1 và 2 không phụ thuộc ngưỡng. Ngưỡng trong `Config` vẫn đóng băng cho tới khi đo trên 24 giờ dữ liệu mới.
+Lặp lại được bằng `streaming.publish`, `streaming.detect --once` và `streaming.check`; CI chạy một bản nhỏ với dữ liệu giả ở mỗi lần push. Kết quả này chứng minh **Spark tính giống bản Python**, không chứng minh quy tắc đúng. Ngưỡng trong `Config` vẫn đóng băng cho tới khi đo trên 24 giờ dữ liệu mới.
 
 ## 12. Chưa rõ
-1. Timer theo thời gian sự kiện với tàu im lặng (mục 7).
-2. `transformWithState` xử lý thế nào với dòng cũ hơn watermark.
-3. Chọn adapter dbt nào để đọc ghi Iceberg mà không phải chạy thêm dịch vụ nặng.
+1. Chạy liên tục nhiều ngày: kích thước trạng thái, số file nhỏ của Iceberg.
+2. Đối soát hiện đọc từ `data/`; có nên chuyển sang đọc `port_ais.input` trong Iceberg không.
 
 ## Tài liệu tham khảo
 - [Spark 4.1.4: transformWithState](https://spark.apache.org/docs/4.1.4/streaming/structured-streaming-transform-with-state.html)
