@@ -5,11 +5,13 @@ Trạng thái giữ trong bộ nhớ có giới hạn (tối đa 30 phút vị t
 Mọi ngưỡng trong Config là TẠM THỜI, xem docs/thiet-ke.md.
 """
 from collections import deque
-from dataclasses import dataclass, replace
+from dataclasses import astuple, dataclass, replace
 from math import cos, hypot, radians
 from statistics import median
 
 NAV_ANCHOR = 1
+NOT_STATE = {"mmsi", "ports", "cfg"}                       # truyền lại khi khôi phục, không lưu
+FIXES, FIX_LISTS = {"last", "first", "stop_start", "last_slow"}, {"points", "rejected"}
 
 
 @dataclass(frozen=True)
@@ -104,6 +106,29 @@ class VesselTracker:
         self.berthed_at = self.first_berthed_at = None
         self.stay_uncertain = False      # lần cập đang giữ có mất tín hiệu ngay trước không
         self.start_known = True
+
+    def to_state(self) -> dict:
+        """Trạng thái dạng JSON được, để lưu giữa các micro-batch."""
+        def dump(k, v):
+            if k in FIX_LISTS:
+                return [astuple(p) for p in v]
+            return astuple(v) if k in FIXES and v else v
+        return {k: dump(k, v) for k, v in vars(self).items() if k not in NOT_STATE}
+
+    @classmethod
+    def from_state(cls, state: dict, mmsi: int, ports: PortIndex, cfg: Config | None = None) -> "VesselTracker":
+        t = cls(mmsi, ports, cfg)
+        if state.keys() != t.to_state().keys():
+            raise ValueError("trạng thái được lưu từ phiên bản quy tắc khác")
+        for k, v in state.items():
+            if k in FIX_LISTS:
+                v = type(getattr(t, k))(Fix(*p) for p in v)
+            elif k in FIXES and v:
+                v = Fix(*v)
+            elif k in ("home", "place") and v:
+                v = tuple(v)
+            setattr(t, k, v)
+        return t
 
     def feed(self, f: Fix) -> list[Event]:
         if f.sog >= 102 or not self._plausible(f):

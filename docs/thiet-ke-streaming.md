@@ -1,6 +1,6 @@
 # Thiết kế phần streaming
 
-**Trạng thái: bản nháp, chưa có code và chưa cài gì.** Hạ tầng và phiên bản là đề xuất, chủ dự án chưa chốt; lý do ở mục 11–14 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
+**Trạng thái: bản nháp.** Mới có bước 1 ở mục 11 (`rules/stream.py`, Python thuần); chưa có code Kafka/Spark và chưa cài gì. Hạ tầng và phiên bản là đề xuất, chủ dự án chưa chốt; lý do ở mục 11–14 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
 
 ![Luồng streaming dự kiến](img/streaming.svg)
 
@@ -68,7 +68,7 @@ khi timer tới hạn:
 | `open_calls` | MapState | `portCallId` → ETA, ETD, ATA, ATD, cảng, `fetched_at` |
 | `alerts_sent` | MapState | `alert_id` → thời điểm đã gửi |
 
-- Cần thêm cho `VesselTracker` hai hàm `to_state()` và `from_state()`. Test bắt buộc: lưu rồi khôi phục sau **mỗi** tin vẫn phải cho cùng sự kiện như chạy liền mạch.
+- `to_state()`/`from_state()` đã có. Lưu rồi khôi phục qua JSON cho đúng các sự kiện như chạy liền mạch: thử trên 683 tàu với 60 tin mỗi lần lưu, và trên 57 tàu với lưu sau **mỗi** tin. Trạng thái lớn nhất của một tàu khoảng 56 KB.
 - Trạng thái nằm trong RocksDB và được checkpoint cùng offset Kafka và timer. Khởi động lại thì tiếp tục từ batch cuối đã hoàn tất.
 - Dùng JSON vì trạng thái là của riêng dự án: thêm trường mới chỉ cần giá trị mặc định. Nhược điểm là mỗi lần có tin phải ghi lại cả danh sách vị trí của tàu đó.
 - **Khi đổi `Config` hoặc quy tắc:** mã băm khác thì job dừng và báo lỗi, không chạy tiếp với trạng thái cũ. Phải dùng checkpoint mới và phát lại từ Kafka.
@@ -150,7 +150,7 @@ RAM là **ước lượng, chưa đo**. Máy có 14 GB, lúc kiểm tra còn dù
 ## 11. Thứ tự làm
 | Bước | Việc | Xong khi |
 |---|---|---|
-| 1 | `to_state()`/`from_state()`, phần bọc `event_id`/`revision`, Python thuần | lưu và khôi phục sau mỗi tin vẫn cho cùng sự kiện |
+| 1 (xong) | `to_state()`/`from_state()`, phần bọc `event_id`/`revision`, Python thuần | lưu và khôi phục sau mỗi tin vẫn cho cùng sự kiện |
 | 2 | Docker Compose với Kafka; bộ phát lại từ file gốc, chỉ đọc `data/` | số tin trong Kafka bằng số tin trong file |
 | 3 | Job phát hiện bằng Spark | kết quả trùng với `rules.evaluate` trên 10 giờ |
 | 4 | Thử tắt đột ngột rồi chạy lại | không mất, không trùng sau khi bỏ trùng theo mã |
