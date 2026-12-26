@@ -15,6 +15,11 @@ reconcile = [
     "dbt-core>=1.12",
     "dbt-duckdb>=1.12",
 ]
+dashboard = [
+    "confluent-kafka>=2.6",
+    "duckdb>=1.4",
+    "psycopg[binary]>=3.3",
+]
 streaming = [
     "confluent-kafka>=2.6",
     "protobuf>=6.33",

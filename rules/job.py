@@ -28,13 +28,14 @@ class CallRouter:
     không có loạt cảnh báo "mất tín hiệu" sai. Chưa có tin AIS nào thì dùng tạm giờ nhận.
     """
 
-    def __init__(self, reference: dict):
+    def __init__(self, reference: dict, owner: dict | None = None):
         self.reference, self.live, self.seen = reference, {}, set()
         self.ship_imo = {m: i for i, m in reference.items()}
         self.clock = 0.0                    # thời gian AIS mới nhất
-        self.owner = {}                     # portCallId -> MMSI đang giữ lượt ghé
-        self.by_imo = defaultdict(dict)     # IMO -> {portCallId: bản mới nhất}, để gắn lại khi biết MMSI đúng
-        self.by_mmsi = defaultdict(dict)    # như trên, theo MMSI ghi trong lượt ghé
+        self.owner = dict(owner or {})      # portCallId -> MMSI đang giữ lượt ghé
+        self.calls = {}                     # portCallId -> bản mới nhất
+        self.by_imo = defaultdict(set)      # IMO -> {portCallId}, để gắn lại khi biết MMSI đúng
+        self.by_mmsi = defaultdict(set)     # như trên, theo MMSI ghi trong lượt ghé
         self.unresolved = set()             # lượt ghé không tìm ra MMSI
         self.invalid = 0                    # tin thiếu trường hoặc sai giờ, không đưa vào xử lý
 
@@ -47,27 +48,30 @@ class CallRouter:
             out = [{"type": "fix", "mmsi": mmsi, "t": body["time"], "recv": recv, "body": body}]
             if mmsi not in self.seen:
                 self.seen.add(mmsi)
-                calls = {**self.by_mmsi.get(mmsi, {}), **self.by_imo.get(self.ship_imo.get(mmsi), {})}
+                calls = self.by_mmsi.get(mmsi, set()) | self.by_imo.get(self.ship_imo.get(mmsi), set())
                 out += self._reassign(calls, recv)
             return out
         if kind == "metadata" and mmsi and body.get("imo") and self.live.get(body["imo"]) != mmsi:
             self.live[body["imo"]] = mmsi
-            return self._reassign(self.by_imo.get(body["imo"], {}), recv)
+            return self._reassign(self.by_imo.get(body["imo"], set()), recv)
         if kind == "port_call":
             try:
                 call_id, call = body["portCallId"], astuple(parse_call(body))
             except (KeyError, TypeError, ValueError):
                 self.invalid += 1
                 return []
-            for index, k in ((self.by_imo, body.get("imoLloyds")), (self.by_mmsi, body.get("mmsi"))):
-                if k:
-                    index[k][call_id] = body
+            before = self.calls.get(call_id, {})
+            self.calls[call_id] = body
+            for index, field in ((self.by_imo, "imoLloyds"), (self.by_mmsi, "mmsi")):
+                index[before.get(field)].discard(call_id)      # lượt ghé có thể được sửa sang tàu khác
+                if body.get(field):
+                    index[body[field]].add(call_id)
             return self._assign(body, call, recv)
         return []
 
-    def _reassign(self, calls: dict, recv: float) -> list[dict]:
+    def _reassign(self, calls: set, recv: float) -> list[dict]:
         """Gắn lại các lượt ghé mà MMSI đúng nay đã khác."""
-        return [m for i, c in list(calls.items())
+        return [m for i in sorted(calls) for c in [self.calls[i]]
                 if self.owner.get(i, 0) != call_mmsi(c, self.live, self.reference, self.seen)
                 for m in self._assign(c, astuple(parse_call(c)), recv)]
 

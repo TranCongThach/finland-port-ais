@@ -26,7 +26,8 @@ def pick_runs(data: Path, since: datetime) -> list[Path]:
     out = []
     for p in sorted(data.glob("*/run.json")):
         meta = json.loads(p.read_text(encoding="utf-8"))
-        has_data = (p.parent / "reference" / "ports.json.gz").exists() and any((p.parent / "ais").glob("*.gz"))
+        has_data = (all((p.parent / "reference" / f"{n}.json.gz").exists() for n in ("ports", "vessels"))
+                    and any((p.parent / "ais").glob("*.gz")))
         if datetime.fromisoformat(meta["ends_at"]) > since and has_data:
             out.append(p.parent)
     return out
@@ -38,7 +39,7 @@ def rows(result: dict) -> list[dict]:
         x = mark or event
         at = mark.time if mark else event.event_time
         return {
-            "outcome_id": f"{x.mmsi}-{x.kind}-{outcome}-{int(at)}-{mark.locode if mark else ''}",
+            "outcome_id": f"{x.mmsi}-{x.kind}-{outcome}-{int(at)}-{f'{mark.locode}-{mark.name}' if mark else ''}",
             "day": day(at), "outcome": outcome, "kind": x.kind, "mmsi": x.mmsi,
             "ship_name": mark.name if mark else result["names"].get(x.mmsi),
             "actual_locode": mark.locode if mark else None, "actual_time": mark.time if mark else None,

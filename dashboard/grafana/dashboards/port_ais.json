@@ -1,0 +1,655 @@
+{
+ "uid": "port-ais",
+ "title": "Tàu cập và rời cảng Phần Lan",
+ "tags": [
+  "ais"
+ ],
+ "timezone": "utc",
+ "editable": false,
+ "schemaVersion": 41,
+ "refresh": "30s",
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Lần cập",
+   "description": "Chỉ tính các lần thấy tàu tới; không tính tàu đã đậu sẵn khi bắt đầu thu.",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "auto"
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select count(*) from events where $__timeFilter(event_time) and start_known and not experimental and kind='berth'"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Lần rời bến",
+   "description": "",
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "auto"
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select count(*) from events where $__timeFilter(event_time) and start_known and not experimental and kind='leave_berth'"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Cảnh báo trễ",
+   "description": "",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "auto"
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select count(*) from alerts where $__timeFilter(alert_time) and notify"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Nhận biết sau (trung vị)",
+   "description": "Từ lúc việc xảy ra tới lúc đủ dữ liệu để kết luận.",
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "m",
+     "decimals": 1
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "auto"
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select percentile_cont(0.5) within group (order by extract(epoch from detected_time-event_time)/60) from events where $__timeFilter(event_time) and start_known and not experimental and kind in ('berth','leave_berth')"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "type": "barchart",
+   "title": "Cập và rời bến mỗi giờ",
+   "description": "",
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 13,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "decimals": 0,
+     "custom": {
+      "fillOpacity": 100,
+      "lineWidth": 0,
+      "axisBorderShow": false
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Cập"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Cập"
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#257de0"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Rời bến"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Rời bến"
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#f47230"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "xField": "Giờ",
+    "orientation": "vertical",
+    "stacking": "none",
+    "showValue": "never",
+    "groupWidth": 0.7,
+    "barWidth": 0.94,
+    "barRadius": 0.1,
+    "xTickLabelSpacing": 100,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select to_char(date_trunc('hour', event_time at time zone 'UTC'), 'DD/MM HH24:00') as \"Giờ\", count(*) filter (where kind='berth') as \"Cập\", count(*) filter (where kind='leave_berth') as \"Rời bến\" from events where $__timeFilter(event_time) and start_known and not experimental and kind in ('berth','leave_berth') group by date_trunc('hour', event_time at time zone 'UTC') order by date_trunc('hour', event_time at time zone 'UTC')"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "geomap",
+   "title": "Tàu đang ở bến",
+   "description": "Sự kiện gần nhất của tàu là cập bến.",
+   "gridPos": {
+    "x": 13,
+    "y": 4,
+    "w": 11,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "view": {
+     "id": "coords",
+     "lat": 62.6,
+     "lon": 23.5,
+     "zoom": 4.6
+    },
+    "basemap": {
+     "type": "default",
+     "name": "Nền"
+    },
+    "controls": {
+     "showZoom": true,
+     "showAttribution": true,
+     "mouseWheelZoom": false
+    },
+    "tooltip": {
+     "mode": "details"
+    },
+    "layers": [
+     {
+      "type": "markers",
+      "name": "Tàu ở bến",
+      "tooltip": true,
+      "location": {
+       "mode": "coords",
+       "latitude": "lat",
+       "longitude": "lon"
+      },
+      "config": {
+       "showLegend": false,
+       "style": {
+        "color": {
+         "fixed": "#257de0"
+        },
+        "opacity": 0.75,
+        "size": {
+         "fixed": 4,
+         "min": 2,
+         "max": 15
+        },
+        "symbol": {
+         "mode": "fixed",
+         "fixed": "img/icons/marker/circle.svg"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select lat, lon, coalesce(s.name, mmsi::text) as \"Tàu\", coalesce(p.name, locode, 'không rõ cảng') as \"Cảng\", event_time as \"Cập lúc\", case when start_known then '' else 'đã đậu sẵn khi bắt đầu thu' end as \"Ghi chú\" from (select distinct on (mmsi) * from events where event_time <= $__timeTo() order by mmsi, event_time desc) e left join ships s using (mmsi) left join ports p using (locode) where kind = 'berth'"
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "type": "table",
+   "title": "Cảnh báo tàu trễ",
+   "description": "Báo khi quá ETA/ETD 30 phút theo thời gian dữ liệu. Ngưỡng tạm thời.",
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 24,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm"
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select alert_time as \"Báo lúc\", case a.kind when 'late_arrival' then 'Trễ cập' else 'Trễ rời' end as \"Loại\", coalesce(s.name, mmsi::text) as \"Tàu\", coalesce(p.name, locode) as \"Cảng\", target_time as \"ETA hoặc ETD\", case status when 'late' then 'trễ' when 'signal_lost' then 'mất tín hiệu, chưa chắc trễ' else 'không có dữ liệu AIS' end as \"Trạng thái\" from alerts a left join ships s using (mmsi) left join ports p using (locode) where $__timeFilter(alert_time) order by alert_time desc limit 200"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "type": "table",
+   "title": "Sự kiện mới nhất",
+   "description": "",
+   "gridPos": {
+    "x": 0,
+    "y": 22,
+    "w": 12,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Đính chính"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 100
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Loại"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 90
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm"
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select event_time as \"Lúc\", case kind when 'berth' then 'Cập' else 'Rời bến' end as \"Loại\", coalesce(s.name, mmsi::text) as \"Tàu\", coalesce(p.name, locode, 'không rõ cảng') as \"Cảng\", revision as \"Đính chính\" from events left join ships s using (mmsi) left join ports p using (locode) where $__timeFilter(event_time) and start_known and not experimental and kind in ('berth','leave_berth') order by event_time desc limit 200"
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "type": "table",
+   "title": "Đối soát với ATA/ATD",
+   "description": "Kết quả của dbt, tính lại mỗi đêm. ATA/ATD được nhập tay nên chỉ là mốc đối chiếu. ≤5 phút: số lần lệch không quá 5 phút. Lệch: trung vị, số âm là AIS thấy trước. Thừa: AIS thấy ở cảng, tàu có trong port-calls nhưng không có ATA/ATD.",
+   "gridPos": {
+    "x": 12,
+    "y": 22,
+    "w": 12,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Thấy"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percentunit"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "custom.width",
+        "value": 75
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Lệch"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "m"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "custom.width",
+        "value": 90
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Ngày"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 105
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Loại"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 85
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Đúng"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 70
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Bỏ sót"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 75
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "≤5 phút"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 85
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Thừa"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 75
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm"
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "port_ais"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "port_ais"
+     },
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "select to_char(day,'DD/MM/YYYY') as \"Ngày\", case kind when 'berth' then 'Cập' else 'Rời bến' end as \"Loại\", hits as \"Đúng\", missed as \"Bỏ sót\", recall as \"Thấy\", within_5_min as \"≤5 phút\", median_diff_minutes as \"Lệch\", extra_to_check as \"Thừa\" from daily_quality where not experimental and day between $__timeFrom()::date and $__timeTo()::date order by day desc, kind"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "type": "text",
+   "title": "",
+   "description": "",
+   "gridPos": {
+    "x": 0,
+    "y": 32,
+    "w": 24,
+    "h": 3
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "Source: Fintraffic / digitraffic.fi, license [CC 4.0 BY](https://creativecommons.org/licenses/by/4.0/). Chỉ có tàu lớp A, không có tàu cá. Quy tắc neo còn thử nghiệm nên không hiện ở đây."
+   }
+  }
+ ]
+}

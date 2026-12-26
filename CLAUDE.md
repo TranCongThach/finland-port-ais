@@ -14,13 +14,14 @@ Dự án cá nhân Data Engineer. Trả lời người dùng bằng tiếng Vi�
 - `survey/`: thu, lưu gốc, đo chất lượng. `rules/`: quy tắc, cảnh báo, mô phỏng; Python thuần, không phụ thuộc Spark.
 - `streaming/`: `publish` (file gốc -> Kafka), `detect` (Spark), `lake` (Iceberg), `check` (so với bản Python). Mọi quy tắc nằm ở `rules/job.py`, không viết quy tắc trong `streaming/`.
 - `reconcile/`: `export` (dùng lại `rules.evaluate`), dbt trên DuckDB, DAG Airflow. Kết quả ở `work/reconcile/`.
-- CHƯA dựng: Grafana.
+- `dashboard/`: `serve` (Kafka -> PostgreSQL), dashboard Grafana dựng sẵn từ file JSON.
+- Mọi dịch vụ chạy từ `~/.cache/finland-port-ais` (chưa có Docker trên máy); `compose.yml` được kiểm tra trong CI.
 
 ## Lệnh
 - `uv sync` · `.venv/bin/ruff check .` · `.venv/bin/python -m pytest -q`
 - Thu và báo cáo: xem skill `khao-sat-ais`.
-- Streaming: `uv sync --group streaming`, `streaming/kafka-local.sh start`, `KAFKA_TEST=1 .venv/bin/python -m pytest -q -n0 tests/test_streaming.py`.
-- Đối soát: `uv sync --group reconcile`, `reconcile/airflow-local.sh once`.
+- Streaming: `uv sync --all-groups`, `streaming/kafka-local.sh start`, `KAFKA_TEST=1 .venv/bin/python -m pytest -q -n0 tests/test_streaming.py tests/test_dashboard.py` (cần thêm `dashboard/local.sh start`).
+- Đối soát: `uv sync --all-groups`, `reconcile/airflow-local.sh once`.
 - Hook tự chạy ruff và pytest sau khi sửa `.py` bằng Edit/Write; sửa qua Bash thì phải tự chạy.
 
 ## Đặc điểm nguồn dữ liệu

@@ -61,7 +61,13 @@ EOF
       sleep 1
     done
     echo "Kafka không khởi động được, xem $LOG_DIR/stdout.log" >&2; exit 1 ;;
-  stop) if running; then kill "$(cat "$PID")"; rm "$PID"; echo "Đã gửi lệnh dừng"; else echo "Kafka không chạy"; fi ;;
+  stop) if ! running; then echo "Kafka không chạy"; exit 0; fi
+    kill "$(cat "$PID")"
+    for _ in $(seq 60); do
+      if ! running; then rm "$PID"; echo "Đã dừng Kafka"; exit 0; fi
+      sleep 0.5
+    done
+    echo "Kafka chưa dừng sau 30 giây" >&2; exit 1 ;;
   status) if running; then echo "đang chạy, PID $(cat "$PID")"; else echo "không chạy"; fi ;;
   *) echo "Dùng: $0 install | start | stop | status" >&2; exit 2 ;;
 esac

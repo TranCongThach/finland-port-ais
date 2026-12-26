@@ -80,18 +80,21 @@ def latest_events(spark):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--warehouse", type=Path, help="mặc định theo --suffix, trong ~/.cache")
-    ap.add_argument("--checkpoint", type=Path, help="mặc định theo --suffix, trong ~/.cache")
+    ap.add_argument("--checkpoint", type=Path, help="mặc định nằm cạnh --warehouse")
     ap.add_argument("--bootstrap", default=BOOTSTRAP)
     ap.add_argument("--suffix", default="")
     ap.add_argument("--once", action="store_true", help="ghi hết tin đang có rồi dừng")
     ap.add_argument("--count", action="store_true", help="chỉ in số dòng từng bảng")
     a = ap.parse_args()
-    spark = lake_session(a.warehouse or HOME / f"warehouse{a.suffix}")
+    warehouse = a.warehouse or HOME / f"warehouse{a.suffix}"
+    # Checkpoint đi theo kho dữ liệu: kho mới mà dùng checkpoint cũ thì thiếu dữ liệu mà không báo lỗi
+    checkpoint = a.checkpoint or warehouse.with_name(f"{warehouse.name}-checkpoints")
+    spark = lake_session(warehouse)
     spark.sparkContext.setLogLevel("ERROR")
     if not a.count:
         create_topics(a.bootstrap, a.suffix)
         create_tables(spark)
-        queries = start(spark, a.checkpoint or HOME / "checkpoints" / f"lake{a.suffix}", a.bootstrap, a.suffix, a.once)
+        queries = start(spark, checkpoint, a.bootstrap, a.suffix, a.once)
         try:
             if a.once:
                 for q in queries:

@@ -1,6 +1,6 @@
 # Thiết kế phần streaming
 
-**Trạng thái:** Kafka, job Spark và phần ghi Iceberg đã chạy trên dữ liệu thật (`streaming/`, kết quả ở mục 11). Đối soát mỗi đêm cũng đã chạy (`reconcile/`). PostgreSQL và Grafana chưa dựng. Lý do lựa chọn ở mục 11–16 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
+**Trạng thái:** Kafka, job Spark và phần ghi Iceberg đã chạy trên dữ liệu thật (`streaming/`, kết quả ở mục 11). Đối soát mỗi đêm (`reconcile/`), PostgreSQL và Grafana (`dashboard/`) cũng đã chạy. Lý do lựa chọn ở mục 11–16 của [quyet-dinh.md](quyet-dinh.md). Quy tắc và ngưỡng neo/cập/rời ở [thiet-ke.md](thiet-ke.md), phần này không thay đổi chúng.
 
 ![Luồng streaming](img/streaming.svg)
 
@@ -26,6 +26,7 @@
 | `vessel.events` | `event_id` | sự kiện và đính chính | 30 ngày |
 | `vessel.alerts` | `alert_id` | cảnh báo | 30 ngày |
 | `vessel.metrics` | MMSI hoặc `job` | số tin trễ | 7 ngày |
+| `vessel.owners` | `portCallId` | MMSI đang giữ lượt ghé, để lần thu sau gỡ khỏi tàu cũ | bản mới nhất |
 
 - **Một topic đầu vào, một phân vùng**, thay cho `ais.location` và `portcalls` tách riêng như bản nháp. Vị trí và lượt ghé phải giữ đúng thứ tự với nhau: khi đọc bù, topic nào chạy trước sẽ đẩy watermark lên và làm tin của topic kia thành trễ. Một phân vùng đủ cho 29 tin/giây; job đã đọc được hơn 30.000 tin/giây khi phát lại.
 - **Ghép IMO sang MMSI làm trước Kafka** (`CallRouter`), vì ở đó thấy mọi tàu. Lượt ghé không rõ tàu được đếm.
@@ -143,7 +144,7 @@ Chưa có: bảng sự kiện mới nhất, và bảng port-calls theo từng l�
 - Iceberg khuyên khoảng ghi tối thiểu 1 phút, nên job ghi bảng chạy **tách** khỏi job phát hiện (10 giây một lần, tạm thời). Cảnh báo không phải chờ Iceberg.
 - Chỉ ghi thêm để tránh `MERGE` trong luồng. Kết quả luồng đọc từ Kafka có thể trùng, nên dbt bỏ trùng theo `(event_id, revision)`.
 - Chưa làm: mỗi đêm gộp file nhỏ và xóa snapshot cũ. Ghi mỗi phút sẽ sinh nhiều file nhỏ.
-- Catalog hiện là kiểu thư mục, đủ cho một máy. Khi có Airflow cùng ghi thì chuyển sang JDBC trên PostgreSQL. Dự kiến Grafana đọc các bảng phục vụ trong PostgreSQL: job ghi bảng cập nhật sự kiện và cảnh báo mỗi phút (ghi đè theo mã nên bản trùng không gây hại), dbt cập nhật kết quả đối soát mỗi đêm.
+- Catalog hiện là kiểu thư mục, đủ cho một máy. Khi có Airflow cùng ghi thì chuyển sang JDBC trên PostgreSQL. Grafana đọc PostgreSQL: `dashboard.serve` chép sự kiện và cảnh báo từ Kafka, lưu offset trong cùng giao dịch với dữ liệu nên bị ngắt không mất và không lặp; kết quả đối soát được chép lại mỗi khi dbt dựng xong.
 - `port_ais.input` giữ mọi thay đổi của lượt ghé để tính được **"lúc đó hệ thống biết gì"**. Đây là cách sửa hạn chế của lần đánh giá hiện tại, vốn dùng bản port-calls tải sau.
 
 ## 9. Đối soát mỗi đêm
@@ -161,7 +162,7 @@ Dùng DuckDB vì không cần chạy thêm dịch vụ nào. **Chưa có:** bư�
 | Kafka, một node KRaft | 4.3.2 | 1 GB |
 | Spark `local` | 4.1.4, Java 17 | 3 GB |
 | Iceberg | 1.12.0 (`iceberg-spark-runtime-4.1_2.13`) | trong Spark |
-| PostgreSQL, Grafana | chọn khi dựng | 1 GB |
+| PostgreSQL, Grafana | 18.7, 13.4.1 | 1 GB |
 | Airflow | 3.4.1, chỉ bật khi cần | 2 GB |
 | dbt | 1.12 với DuckDB 2.0 | dưới 1 GB |
 
@@ -179,9 +180,9 @@ RAM là **ước lượng**, trừ khi ghi khác. Bộ phiên bản Kafka, Spark
 | Cảnh báo | xong | 5/5 với batch 2.500 tin; 4/5 với 6.000 và 3/5 với 40.000, do đọc bù (mục 7) |
 | `kill -9` 4 lần giữa batch | xong | 19 sự kiện gửi lặp; bỏ trùng theo mã thì không thiếu, không thừa |
 | Ghi Iceberg | xong | 968.560 dòng, bằng số tin trong Kafka; chạy lại không ghi trùng |
-| Chạy trực tiếp | đang đo | |
+| Chạy trực tiếp 15 phút, 26/12 | xong | 24.844 tin, `kill -9` bộ đẩy giữa chừng: không thiếu, không lặp; đủ 262 sự kiện. Từ lúc quy tắc đủ dữ liệu tới lúc sự kiện có trong Kafka: trung vị 17 giây, p95 21 giây |
 | Airflow và dbt | xong, chưa bật lịch | 9/9 kiểm tra dbt đạt; ngày 25/12: cập 13/13, rời 14/14 |
-| Grafana | chưa làm | |
+| Grafana | xong | 865 sự kiện, 5 cảnh báo; nạp lặp không làm đổi bảng |
 
 Lặp lại được bằng `streaming.publish`, `streaming.detect --once` và `streaming.check`; CI chạy một bản nhỏ với dữ liệu giả ở mỗi lần push. Kết quả này chứng minh **Spark tính giống bản Python**, không chứng minh quy tắc đúng. Ngưỡng trong `Config` vẫn đóng băng cho tới khi đo trên 24 giờ dữ liệu mới.
 

@@ -76,8 +76,7 @@ Nhìn trước hết vào ba con số: tỷ lệ `đúng / (đúng + bỏ sót)`
 
 ## 2. Tiến độ và việc còn lại
 
-**Đã có:** bộ thu, báo cáo chất lượng, quy tắc neo/cập/rời, đánh giá một-một, cảnh báo trễ, Kafka, job Spark, ghi Iceberg, đối soát bằng dbt và Airflow, CI.
-**Chưa có:** Grafana.
+**Đã có:** bộ thu, báo cáo chất lượng, quy tắc neo/cập/rời, đánh giá một-một, cảnh báo trễ, Kafka, job Spark, ghi Iceberg, đối soát bằng dbt và Airflow, Grafana, CI.
 
 | Thứ tự | Việc | Xong khi |
 |---|---|---|
@@ -85,8 +84,7 @@ Nhìn trước hết vào ba con số: tỷ lệ `đúng / (đúng + bỏ sót)`
 | 2 | Thu 24 giờ ngày thường, đo quy tắc | điền xong bảng ở mục 1, ghi số thật vào README |
 | 3 | Chạy trực tiếp cả luồng trong 24 giờ đó | `streaming.check` trên lần thu mới: không thiếu, không thừa sự kiện |
 | 4 | Bật đối soát mỗi đêm: `reconcile/airflow-local.sh start`, mở http://127.0.0.1:8080 và bật DAG `doi_soat_moi_dem`; máy phải mở lúc 02:00 UTC (9 giờ sáng Việt Nam) | lần chạy theo lịch có dấu xanh |
-| 5 | Grafana | xem được sự kiện, cảnh báo, đối soát; có dòng ghi nguồn Fintraffic |
-| 6 | Dọn Iceberg mỗi đêm: gộp file nhỏ, xóa snapshot cũ | số file không tăng mãi |
+| 5 | Dọn Iceberg mỗi đêm: gộp file nhỏ, xóa snapshot cũ | số file không tăng mãi |
 
 Dừng ở việc 2 đã là một dự án streaming trọn vẹn để đưa vào CV.
 
@@ -107,7 +105,9 @@ Các lệnh ở mục "Chạy cả luồng streaming" trong [README](../README.m
 - Bộ đẩy chỉ tiếp chỗ cũ khi có `--follow`. Không có `--follow` thì chạy hai lần là gửi hai lần.
 - `streaming.check` có thể thiếu cảnh báo nếu `--max-offsets` lớn. Thiếu **sự kiện** mới là lỗi.
 - Đổi ngưỡng trong `Config` hoặc `AlertConfig` thì job báo lỗi và dừng: phải chạy lại với checkpoint mới.
-- Dừng Kafka: `streaming/kafka-local.sh stop`.
+- Dừng dịch vụ: `streaming/kafka-local.sh stop` và `dashboard/local.sh stop`. Khởi động lại máy thì phải `start` lại.
+- Dashboard mặc định xem 24 giờ gần nhất. Xem dữ liệu cũ thì đổi khoảng thời gian ở góc trên bên phải.
+- Muốn làm sạch dashboard: dừng dịch vụ rồi xóa `~/.cache/finland-port-ais/pg-data`; dữ liệu nạp lại được từ Kafka.
 
 ### Dùng Docker (chưa chạy thử trên máy này)
 `compose.yml` đã được thử trên GitHub Actions. Cách cài theo tài liệu [Docker cho Ubuntu](https://docs.docker.com/engine/install/ubuntu/) và [thư mục dữ liệu Docker](https://docs.docker.com/engine/daemon/). Nếu khác với tài liệu hiện hành thì làm theo tài liệu.
@@ -152,11 +152,11 @@ sudo du -sh /home/containerd-data            # phải lớn hơn 0
 
 Lệnh `docker` cần `sudo`. Thêm mình vào nhóm `docker` thì tiện hơn, nhưng nhóm này có quyền ngang quản trị máy.
 
-### Chạy Kafka bằng Docker
-Dừng bản không dùng Docker trước, vì cả hai cùng dùng cổng 9092.
+### Chạy bằng Docker
+Dừng bản không dùng Docker trước, vì cả hai dùng chung cổng 9092, 5433 và 3000.
 
 ```bash
-streaming/kafka-local.sh stop
+streaming/kafka-local.sh stop; dashboard/local.sh stop
 sudo docker compose up -d --wait
 sudo docker compose down          # dừng, giữ dữ liệu; thêm -v là xóa hết
 ```
@@ -171,7 +171,7 @@ Spark 4.1.4, Iceberg 1.12.0, Kafka 4.3.2, Java 17: đã chạy được cùng nh
 Nói đúng phần đã làm. Với phần chưa làm, nói "đã thiết kế, chưa xây".
 
 **Dự án làm gì?**
-Nhận tín hiệu AIS trực tiếp của tàu quanh Phần Lan, nhận ra tàu cập và rời cảng sau khoảng 2 phút, rồi so với giờ thực tế do cảng và đại lý ghi. Dữ liệu đi qua Kafka, Spark Structured Streaming rồi vào Iceberg, chạy trên một máy. Mỗi đêm Airflow và dbt so lại với ATA/ATD. Grafana chưa làm.
+Nhận tín hiệu AIS trực tiếp của tàu quanh Phần Lan, nhận ra tàu cập và rời cảng sau khoảng 2 phút, rồi so với giờ thực tế do cảng và đại lý ghi. Dữ liệu đi qua Kafka, Spark Structured Streaming rồi vào Iceberg, chạy trên một máy. Airflow và dbt so lại với ATA/ATD, Grafana để xem. Tôi mới chạy trực tiếp 15 phút và phát lại 10 giờ, chưa chạy liên tục nhiều ngày.
 
 **Kết quả ra sao?**
 Trên 10 giờ dữ liệu, 957.747 tin: tìm được 13/13 lần cập và 14/14 lần rời quan sát được; 9/13 lần cập và 14/14 lần rời lệch không quá 5 phút. Nói luôn hạn chế: ngưỡng được chọn trên chính dữ liệu đó, mẫu nhỏ, lại vào đêm Giáng sinh. *(Có số đo mới thì thay vào đây.)*

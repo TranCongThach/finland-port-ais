@@ -1,5 +1,6 @@
-# Kafka một node (KRaft). Chỉ mở cổng ở 127.0.0.1.
-#   docker compose up -d --wait
+# Kafka một node (KRaft), PostgreSQL và Grafana. Chỉ mở cổng ở 127.0.0.1. Mật khẩu ở đây chỉ dùng cho máy cá nhân.
+#   docker compose up -d --wait                chạy tất cả
+#   docker compose up -d --wait kafka          chỉ Kafka
 # Từ máy: 127.0.0.1:9092. Từ container khác trong compose: kafka:19092.
 services:
   kafka:
@@ -29,5 +30,43 @@ services:
       timeout: 10s
       retries: 10
 
+  postgres:
+    image: postgres:18
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_USER: port_ais
+      POSTGRES_PASSWORD: port_ais
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "port_ais"]
+      interval: 5s
+      retries: 12
+
+  grafana:
+    image: grafana/grafana-oss:13.4.1
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      AIS_PG_HOST: postgres:5432
+      AIS_DASHBOARDS: /etc/grafana/provisioning/dashboards
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/port_ais.json
+    volumes:
+      - ./dashboard/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./dashboard/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || curl -sf http://localhost:3000/api/health"]
+      interval: 5s
+      retries: 24
+
 volumes:
   kafka-data:
+  pg-data:
+  grafana-data:

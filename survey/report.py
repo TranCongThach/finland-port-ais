@@ -24,9 +24,9 @@ def parse_line(line: str) -> tuple:
     try:
         r = json.loads(line)
         parts, body = r["topic"].split("/"), json.loads(r["payload"])
-    except ValueError:
+        return datetime.fromisoformat(r["recv_ts"]), int(parts[1]) if len(parts) == 3 else None, parts[-1], body
+    except (ValueError, TypeError, KeyError, AttributeError):    # cả chữ rác từ file gzip hỏng
         return None, None, "bad_json", {}
-    return datetime.fromisoformat(r["recv_ts"]), int(parts[1]) if len(parts) == 3 else None, parts[-1], body
 
 
 def read_ais(run_dir: Path):

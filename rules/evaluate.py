@@ -19,6 +19,7 @@ from pathlib import Path
 from statistics import median
 
 from rules.detector import Config, Event, Fix, PortIndex, VesselTracker
+from rules.job import valid_location
 from survey.report import call_mmsi, read_ais, ts
 
 MATCH_S = 3600                      # tạm thời
@@ -53,8 +54,8 @@ def load_fixes(runs: list[Path]):
             if cut and recv <= cut:
                 continue
             last = recv
-            if kind == "location":
-                fixes[mmsi].append(Fix(m["time"], recv.timestamp(), m["lat"], m["lon"], m["sog"], m["navStat"]))
+            if kind == "location" and valid_location(m, recv.timestamp()):
+                fixes[mmsi].append(Fix(m["time"], recv.timestamp(), m["lat"], m["lon"], m["sog"], m.get("navStat", 15)))
             elif kind == "metadata":
                 meta[mmsi] = m
         cut = last

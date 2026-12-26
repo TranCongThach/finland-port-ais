@@ -11,15 +11,17 @@ Nhận biết tàu **thả neo, cập cảng và rời cảng** từ tín hiệu
 | 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Chạy được trên một máy, xem [thiết kế và kết quả](docs/thiet-ke-streaming.md): phát lại 10 giờ dữ liệu thật, Spark cho 885/885 bản ghi trùng khớp với bản Python, kể cả khi bị tắt ngang |
 | 4 | Airflow + dbt đối soát mỗi đêm | Chạy được trên một máy: `reconcile/`, bảng `daily_quality` cho ngày 25/12 khớp với kết quả đo tay. Chưa bật lịch chạy hằng đêm |
 | 5 | CI trên GitHub Actions | Xong: ruff, pytest, và một lượt Kafka + Spark thật với dữ liệu giả |
-| 6 | Grafana | Chưa làm |
+| 6 | Grafana | Xong: `dashboard/` |
 
 Làm tiếp dự án: xem [docs/huong-dan-tiep.md](docs/huong-dan-tiep.md).
+
+![Dashboard Grafana với 10 giờ dữ liệu thật](docs/img/dashboard.png)
+
+Dữ liệu thật từ 15:00 ngày 25/12 đến 02:00 ngày 26/12/2026 (UTC). "Lần cập" gồm cả phà, tàu hoa tiêu và tàu nhỏ không có trong port-calls. Nền bản đồ © OpenStreetMap contributors, © CARTO.
 
 ## Luồng xử lý
 
 ![Kiến trúc tổng thể](docs/img/kien-truc.svg)
-
-Nét liền là phần đã chạy được, nét đứt là phần dự kiến.
 
 1. **Nguồn AIS (MQTT):** tàu phát vị trí, tốc độ, trạng thái hành trình; Digitraffic đẩy từng tin về ngay.
 2. **Nguồn port-calls (REST):** danh sách lượt ghé cảng, có ETA/ETD (dự kiến) và ATA/ATD (thực tế). Tải lại mỗi 10 phút.
@@ -29,6 +31,7 @@ Nét liền là phần đã chạy được, nét đứt là phần dự kiến.
 6. **`streaming.detect`:** Spark giữ trạng thái từng tàu, phát ra sự kiện neo/cập/rời và cảnh báo tàu trễ. Tàu mất tín hiệu vẫn tới giờ hẹn nhờ timer theo thời gian dữ liệu.
 7. **`streaming.lake`:** ghi mọi tin, sự kiện và cảnh báo vào Iceberg.
 8. **`reconcile/`:** Airflow chạy mỗi đêm: tải ATA/ATD mới, so với sự kiện của 3 ngày gần nhất, dựng bảng và kiểm tra bằng dbt (DuckDB).
+9. **`dashboard/`:** chép sự kiện, cảnh báo và kết quả đối soát vào PostgreSQL cho Grafana.
 
 ![Luồng streaming](docs/img/streaming.svg)
 
@@ -75,10 +78,10 @@ uv sync
 
 ### Chạy cả luồng streaming
 
-Cần thêm khoảng 6 GB RAM và 1,5 GB đĩa. Có Docker thì dùng `docker compose up -d --wait` thay cho hai lệnh `kafka-local.sh`.
+Cần thêm khoảng 6 GB RAM và 1,5 GB đĩa. Có Docker thì dùng `docker compose up -d --wait` thay cho các lệnh `kafka-local.sh` và `dashboard/local.sh`.
 
 ```bash
-uv sync --group streaming
+uv sync --all-groups
 streaming/kafka-local.sh install                           # tải Java 17 và Kafka vào ~/.cache, Linux x86-64
 streaming/kafka-local.sh start
 
@@ -93,10 +96,18 @@ streaming/kafka-local.sh start
 .venv/bin/python -m streaming.lake
 ```
 
+### Dashboard
+
+```bash
+dashboard/local.sh install                                 # tải PostgreSQL và Grafana vào ~/.cache
+dashboard/local.sh start                                   # http://127.0.0.1:3000
+.venv/bin/python -m dashboard.serve --reference data/<lần_thu>/reference   # thêm --suffix .thu nếu xem bản chạy thử
+```
+
 ### Đối soát mỗi đêm
 
 ```bash
-uv sync --group reconcile
+uv sync --all-groups
 .venv/bin/python -m survey.fetch_calls --days 5            # tải ATA/ATD mới
 .venv/bin/python -m reconcile.export --days 3              # so với sự kiện, ghi work/reconcile/
 .venv/bin/dbt build --project-dir reconcile/dbt --profiles-dir reconcile/dbt
@@ -123,7 +134,8 @@ survey/      thu dữ liệu và báo cáo
 rules/       quy tắc neo/cập/rời, cảnh báo trễ, phần so với ATA/ATD; Python thuần
 streaming/   Kafka, Spark, Iceberg
 reconcile/   đối soát mỗi đêm: Airflow, dbt
-compose.yml  Kafka chạy bằng Docker
+dashboard/   PostgreSQL, Grafana
+compose.yml  Kafka, PostgreSQL, Grafana chạy bằng Docker
 tests/       kiểm thử
 docs/        sơ đồ, tài liệu thiết kế
 .claude/     skill và hook cho Claude Code

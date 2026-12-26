@@ -8,7 +8,7 @@ from dataclasses import asdict
 
 from rules.detector import Config, Event, Fix, PortIndex, VesselTracker
 
-STATE_VERSION = 1                   # tăng khi đổi quy tắc hoặc cách lưu trạng thái
+STATE_VERSION = 2                   # tăng khi đổi quy tắc hoặc cách lưu trạng thái
 
 
 def config_hash(cfg: Config) -> str:

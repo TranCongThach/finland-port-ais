@@ -217,3 +217,16 @@ def test_silent_ship_is_forgotten_after_a_week():
     assert set(p.jobs) == {1, 2}
     p.batch([(9 * 24 * H, "location", 2, raw_fix(9 * 24 * H))])
     assert set(p.jobs) == {2}
+
+
+def test_corrected_call_does_not_return_to_the_wrong_ship():
+    r = CallRouter({})
+    r.route(1, "port_call", None, raw_call(7, 10, mmsi=1))
+    r.route(2, "port_call", None, raw_call(7, 12, mmsi=2))
+    assert [m["type"] for m in r.route(3, "location", 1, raw_fix(3))] == ["fix"] and r.owner == {7: 2}
+
+
+def test_new_run_takes_the_call_off_its_previous_ship():
+    r = CallRouter({}, owner={7: 111})
+    assert [(m["type"], m["mmsi"]) for m in r.route(1, "port_call", None, raw_call(7, 10, mmsi=222))] == [
+        ("drop", 111), ("call", 222)]

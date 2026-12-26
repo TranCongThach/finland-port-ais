@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: port_ais
+    type: file
+    allowUiUpdates: false
+    options:
+      path: ${AIS_DASHBOARDS}

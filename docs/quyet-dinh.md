@@ -73,7 +73,7 @@ Trạng thái: hướng của mục 1–4 **đã được duyệt** ngày 26/12/
 - **Xem lại khi:** bắt đầu dựng streaming và cần chia tải theo tàu.
 
 ## 11. Hạ tầng: Docker Compose trên máy cá nhân
-Mục 11–16 do Claude đề xuất và dùng để dựng ngày 26/12/2026, khi chủ dự án yêu cầu triển khai tiếp; chủ dự án chưa xem lại từng mục. Chi tiết ở [thiet-ke-streaming.md](thiet-ke-streaming.md).
+Mục 11–17 do Claude đề xuất và dùng để dựng ngày 26/12/2026, khi chủ dự án yêu cầu triển khai tiếp; chủ dự án chưa xem lại từng mục. Chi tiết ở [thiet-ke-streaming.md](thiet-ke-streaming.md).
 - **Đề xuất:** Docker Compose; Kafka một node chế độ KRaft; Spark chạy `local`. Máy hiện chưa có Docker nên tạm chạy Kafka trực tiếp bằng `streaming/kafka-local.sh`.
 - **Phương án khác:** dịch vụ cloud; Kubernetes; cụm nhiều node.
 - **Lý do:** không tốn tiền, ai cũng dựng lại được từ repo. Lưu lượng nhỏ nên nhiều node chỉ thêm việc vận hành.
@@ -118,3 +118,10 @@ Mục 11–16 do Claude đề xuất và dùng để dựng ngày 26/12/2026, kh
 - **Căn cứ:** 29 tin/giây; phát lại 10 giờ mất dưới 30 giây.
 - **Đánh đổi:** không mở rộng được bằng cách thêm phân vùng; chậm thêm khoảng 10 giây.
 - **Xem lại khi:** lưu lượng tăng hàng trăm lần.
+
+## 17. DuckDB cho dbt, PostgreSQL cho Grafana
+- **Chọn:** dbt chạy trên DuckDB, đọc kết quả của `rules.evaluate`; Grafana đọc PostgreSQL.
+- **Phương án khác:** viết lại phần ghép một-một bằng SQL; dbt chạy trên Spark và Iceberg; Grafana đọc thẳng DuckDB.
+- **Lý do:** ghép một-một đã có và đã test bằng Python, viết lại bằng SQL là có hai bản dễ lệch nhau. DuckDB không cần dịch vụ chạy nền. Grafana có sẵn kết nối PostgreSQL, còn DuckDB chỉ cho một tiến trình ghi.
+- **Đánh đổi:** Iceberg hiện chỉ dùng để lưu, chưa có bước nào đọc lại.
+- **Xem lại khi:** dữ liệu quá lớn để tính lại 3 ngày mỗi đêm trên một máy.
