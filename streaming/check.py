@@ -15,10 +15,12 @@ from streaming.topics import ALERTS, BOOTSTRAP, EVENTS, METRICS
 
 
 def read_all(topic: str, bootstrap: str = BOOTSTRAP) -> list[dict]:
-    c, tp, out = Consumer({"bootstrap.servers": bootstrap, "group.id": "check", "enable.auto.commit": False}), \
-        TopicPartition(topic, 0, 0), []
+    c, out = Consumer({"bootstrap.servers": bootstrap, "group.id": "check", "enable.auto.commit": False}), []
     try:
-        low, end = c.get_watermark_offsets(tp, timeout=10)
+        low, end = c.get_watermark_offsets(TopicPartition(topic, 0), timeout=10)
+        if low:
+            print(f"Lưu ý: {topic} đã hết hạn giữ {low} tin đầu, phần đó sẽ bị báo là thiếu.")
+        tp = TopicPartition(topic, 0, low)
         c.assign([tp])
         while low < end and c.position([tp])[0].offset < end:
             m = c.poll(10)
@@ -48,7 +50,8 @@ def main():
     got = [read_all(t + a.suffix, a.bootstrap) for t in (EVENTS, ALERTS, METRICS)]
     print("Sự kiện:", compare(events, got[0], lambda e: (e["event_id"], e["revision"])))
     print("Cảnh báo:", compare(alerts, got[1], lambda x: x["alert_id"], ignore=("alert_time",)))
-    print("Tin trễ qua batch:", sum({m["mmsi"]: m["late_fixes"] for m in got[2]}.values()))
+    print("Tin trễ qua batch:", sum({m["mmsi"]: m["late_fixes"] for m in got[2] if "mmsi" in m}.values()),
+          "| trễ hơn watermark:", sum({m["batch_id"]: m["dropped"] for m in got[2] if "batch_id" in m}.values()))
 
 
 if __name__ == "__main__":

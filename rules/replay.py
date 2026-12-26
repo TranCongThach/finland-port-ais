@@ -37,11 +37,16 @@ def port_call_messages(runs: list[Path]):
     known = {}
     files = {p.name: p for run in runs for p in (run / "port_calls").glob("*.json.gz")}
     for name in sorted(files):
-        at = datetime.strptime(name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).timestamp()
-        for c in load_gz(files[name])["portCalls"]:
-            if known.get(c["portCallId"]) != c:
-                known[c["portCallId"]] = c
-                yield at, "port_call", None, c
+        yield from changed_calls(files[name], known)
+
+
+def changed_calls(path: Path, known: dict):
+    """Lượt ghé trong một lần tải khác với bản đang nhớ trong known; cập nhật luôn known."""
+    at = datetime.strptime(path.name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).timestamp()
+    for c in load_gz(path)["portCalls"]:
+        if known.get(c["portCallId"]) != c:
+            known[c["portCallId"]] = c
+            yield at, "port_call", None, c
 
 
 def merged(runs: list[Path], speed: float | None = None):
@@ -59,11 +64,15 @@ class Pipeline:
 
     def __init__(self, ports: PortIndex, reference: dict):
         self.ports, self.router, self.jobs, self.watermark = ports, CallRouter(reference), {}, 0.0
+        self.dropped = 0                    # tin trễ hơn watermark, Spark cũng bỏ các tin này
 
     def batch(self, messages) -> tuple[list[dict], list[dict]]:
         by_ship, newest = defaultdict(list), self.watermark + WATERMARK_S
         for m in messages:
             for x in self.router.route(*m):
+                if x["t"] <= self.watermark:
+                    self.dropped += 1
+                    continue
                 by_ship[x["mmsi"]].append((len(by_ship[x["mmsi"]]), x))
                 newest = max(newest, x["t"])
         events = []
@@ -72,7 +81,9 @@ class Pipeline:
                 self.jobs[mmsi] = VesselJob(mmsi, self.ports)
             events += self.jobs[mmsi].process(batch)
         self.watermark = newest - WATERMARK_S
-        return events, [x for j in self.jobs.values() for x in j.fire(self.watermark)]
+        alerts = [x for j in self.jobs.values() for x in j.fire(self.watermark)]
+        self.jobs = {k: j for k, j in self.jobs.items() if not j.expired(self.watermark)}
+        return events, alerts
 
 
 def load_reference(run: Path) -> dict:
@@ -106,7 +117,8 @@ def main():
     print(f"{len(events)} bản ghi sự kiện, {len({e['event_id'] for e in events})} sự kiện: "
           f"{dict(Counter(e['kind'] for e in events if not e['revision']))}")
     print(f"{len(alerts)} cảnh báo: {dict(Counter((x['kind'], x['status']) for x in alerts))}")
-    print(f"Tin trễ qua batch: {sum(j.stream.late for j in p.jobs.values())}; tin sai giờ: {p.router.invalid}; "
+    print(f"Tin trễ qua batch: {sum(j.stream.late for j in p.jobs.values())}; trễ hơn watermark: {p.dropped}; "
+          f"tin hỏng: {p.router.invalid}; "
           f"lượt ghé không rõ tàu: {len(p.router.unresolved)}")
 
 

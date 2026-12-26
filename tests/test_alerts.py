@@ -2,7 +2,7 @@ import json
 
 from rules.alerts import Call, VesselAlerts, parse_call
 from rules.detector import PortIndex
-from rules.job import VesselJob
+from rules.job import CallRouter, VesselJob
 from rules.replay import Pipeline, merged
 
 H = 3600
@@ -134,7 +134,7 @@ def test_silent_ship_still_gets_its_timer_from_other_ships():
     p = Pipeline(PortIndex({}, {}), {})
     call = {"portCallId": 7, "portToVisit": "FIAAA", "mmsi": 1,
             "portAreaDetails": [{"eta": "1970-01-01T01:00:00Z"}]}
-    p.batch([loc(0, 1), loc(0, 2), (1, "port_call", None, call)])
+    p.batch([loc(1, 1), loc(1, 2), (2, "port_call", None, call)])
     assert p.batch([]) == ([], [])
     assert p.batch([loc(5400, 2)])[1] == []                      # watermark mới tới 5280
     x, = p.batch([loc(5520, 2)])[1]
@@ -172,9 +172,48 @@ def test_merged_orders_by_receive_time(monkeypatch):
 def test_job_state_round_trip():
     fix = {"time": 0, "lat": 60.0, "lon": 25.0, "sog": 5.0, "navStat": 0}
     j = VesselJob(1, PortIndex({}, {}))
-    j.process([(0, {"type": "fix", "recv": 1, "body": fix}),
-               (1, {"type": "call", "recv": 1, "call": [7, "FIAAA", 10 * H, None, False, False]})])
+    j.process([(0, {"type": "fix", "t": 1, "recv": 1, "body": fix}),
+               (1, {"type": "call", "t": 1, "recv": 1, "call": [7, "FIAAA", 10 * H, None, False, False]})])
     k = VesselJob.from_state(json.loads(json.dumps(j.to_state())), 1, PortIndex({}, {}))
     assert k.due() == j.due() == 10.5 * H and k.fire(11 * H) == j.fire(11 * H) != []
-    k.process([(2, {"type": "drop", "recv": 2, "call_id": 7})])
-    assert k.due() is None
+    k.process([(2, {"type": "drop", "t": 2, "recv": 2, "call_id": 7})])
+    assert k.due() == 8 * 24 * H             # không còn cảnh báo nào chờ, chỉ còn hẹn quên tàu
+
+
+def raw_fix(t, **change):
+    return {"time": t, "lat": 60.0, "lon": 25.0, "sog": 5.0, "navStat": 0, **change}
+
+
+def raw_call(call_id, eta_h, mmsi=0, imo=0):
+    return {"portCallId": call_id, "portToVisit": "FIAAA", "mmsi": mmsi, "imoLloyds": imo,
+            "portAreaDetails": [{"eta": f"1970-01-01T{eta_h:02}:00:00Z"}]}
+
+
+def test_ais_outage_does_not_raise_alerts():
+    p = Pipeline(PortIndex({}, {}), {})
+    p.batch([(1 * H, "location", 1, raw_fix(1 * H)), (1 * H, "port_call", None, raw_call(7, 2, mmsi=1))])
+    assert p.batch([(5 * H, "port_call", None, raw_call(8, 9, mmsi=1))])[1] == []       # mất AIS, REST vẫn chạy
+    assert [a["port_call_id"] for a in p.batch([(5.1 * H, "location", 1, raw_fix(5.1 * H))])[1]] == [7]
+
+
+def test_broken_messages_are_counted_not_processed():
+    r = CallRouter({})
+    bad = [raw_fix(1, sog=None), raw_fix(1, lat="x"), {"time": 1}, raw_fix(1000)]
+    assert [r.route(1, "location", 1, b) for b in bad] == [[]] * 4 and r.invalid == 4
+    assert r.route(1, "port_call", None, {"portToVisit": "FIAAA"}) == [] and r.invalid == 5
+
+
+def test_call_moves_to_current_mmsi_when_ship_is_first_seen():
+    r = CallRouter({9: 222})
+    assert [m["mmsi"] for m in r.route(1, "port_call", None, raw_call(7, 10, mmsi=111, imo=9))] == [111]
+    assert [(m["type"], m["mmsi"]) for m in r.route(2, "location", 222, raw_fix(2))] == [
+        ("fix", 222), ("drop", 111), ("call", 222)]
+
+
+def test_silent_ship_is_forgotten_after_a_week():
+    p = Pipeline(PortIndex({}, {}), {})
+    p.batch([(1, "location", 1, raw_fix(1))])
+    p.batch([(6 * 24 * H, "location", 2, raw_fix(6 * 24 * H))])
+    assert set(p.jobs) == {1, 2}
+    p.batch([(9 * 24 * H, "location", 2, raw_fix(9 * 24 * H))])
+    assert set(p.jobs) == {2}

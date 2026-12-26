@@ -10,9 +10,10 @@ import os
 import sys
 from pathlib import Path
 
+from confluent_kafka import Producer
 from pyspark.sql import Row, SparkSession
 from pyspark.sql import functions as F
-from pyspark.sql.streaming import StatefulProcessor
+from pyspark.sql.streaming import StatefulProcessor, StreamingQueryListener
 
 from rules.evaluate import load_ports_file
 from rules.job import VesselJob
@@ -57,19 +58,44 @@ class VesselProcessor(StatefulProcessor):
         return VesselJob.from_state(json.loads(state), key[0], self.ports), timer
 
     def _finish(self, job, timer, timerValues):
-        alerts = job.fire(timerValues.getCurrentWatermarkInMs() / 1000)
-        due = job.due()
-        due = None if due is None else int(due * 1000)
+        watermark = timerValues.getCurrentWatermarkInMs() / 1000
+        alerts, forget = job.fire(watermark), job.expired(watermark)
+        due = None if forget else int(job.due() * 1000)
         if due != timer:
             if timer is not None:
                 self.handle.deleteTimer(timer)
             if due is not None:
                 self.handle.registerTimer(due)
-        self.state.update((json.dumps(job.to_state(), separators=(",", ":")), due))
+        if forget:
+            self.state.clear()
+        else:
+            self.state.update((json.dumps(job.to_state(), separators=(",", ":")), due))
         return [self._row(ALERTS, a["alert_id"], a) for a in alerts]
 
     def _row(self, topic, key, body):
         return Row(topic=topic + self.suffix, key=key, value=json.dumps(body, ensure_ascii=False))
+
+
+class DropCounter(StreamingQueryListener):
+    """Spark tự bỏ tin trễ hơn watermark trước khi tới VesselProcessor, nên phải đếm ở đây."""
+
+    def __init__(self, bootstrap, suffix):
+        self.producer, self.topic = Producer({"bootstrap.servers": bootstrap}), METRICS + suffix
+
+    def onQueryStarted(self, event):
+        pass
+
+    def onQueryIdle(self, event):
+        pass
+
+    def onQueryProgress(self, event):
+        n = sum(s.numRowsDroppedByWatermark for s in event.progress.stateOperators)
+        if n:
+            self.producer.produce(self.topic, json.dumps({"batch_id": event.progress.batchId, "dropped": n}), "job")
+            self.producer.flush(5)
+
+    def onQueryTerminated(self, event):
+        self.producer.flush(5)
 
 
 def session(app: str = "finland-port-ais", packages=(KAFKA_PACKAGE,), conf=None) -> SparkSession:
@@ -111,7 +137,7 @@ def start(spark, ports, checkpoint: Path, bootstrap=BOOTSTRAP, suffix="", max_of
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ports", type=Path, required=True, help="file ports.json.gz trong thư mục reference/")
-    ap.add_argument("--checkpoint", type=Path, default=HOME / "checkpoints" / "detect")
+    ap.add_argument("--checkpoint", type=Path, help="mặc định theo --suffix, trong ~/.cache")
     ap.add_argument("--bootstrap", default=BOOTSTRAP)
     ap.add_argument("--suffix", default="")
     ap.add_argument("--max-offsets", type=int, help="số tin tối đa mỗi batch khi đọc bù")
@@ -120,7 +146,9 @@ def main():
     create_topics(a.bootstrap, a.suffix)
     spark = session()
     spark.sparkContext.setLogLevel("ERROR")
-    q = start(spark, load_ports_file(a.ports), a.checkpoint, a.bootstrap, a.suffix, a.max_offsets, a.once)
+    spark.streams.addListener(DropCounter(a.bootstrap, a.suffix))
+    checkpoint = a.checkpoint or HOME / "checkpoints" / f"detect{a.suffix}"
+    q = start(spark, load_ports_file(a.ports), checkpoint, a.bootstrap, a.suffix, a.max_offsets, a.once)
     try:
         q.awaitTermination()
     except KeyboardInterrupt:

@@ -14,44 +14,73 @@ from survey.report import call_mmsi
 FUTURE_S = 60                       # tin có time vượt giờ nhận quá chừng này là đồng hồ sai
 
 
+def valid_location(b: dict, recv: float) -> bool:
+    """Tin vị trí đủ trường số và đồng hồ không chạy trước giờ nhận."""
+    return (all(isinstance(b.get(k), int | float) and not isinstance(b[k], bool) for k in ("time", "lat", "lon", "sog"))
+            and b["time"] <= recv + FUTURE_S)
+
+
 class CallRouter:
     """Đổi dòng tin thô (giờ nhận, loại, mmsi, nội dung) thành tin đầu vào theo từng tàu.
 
     Tin đầu vào: {"type": "fix" | "call" | "drop", "mmsi", "t": thời gian sự kiện, "recv", ...}
+    Lượt ghé mang "t" bằng thời gian AIS mới nhất, để khi mất nguồn AIS thì watermark đứng yên và
+    không có loạt cảnh báo "mất tín hiệu" sai. Chưa có tin AIS nào thì dùng tạm giờ nhận.
     """
 
     def __init__(self, reference: dict):
         self.reference, self.live, self.seen = reference, {}, set()
+        self.ship_imo = {m: i for i, m in reference.items()}
+        self.clock = 0.0                    # thời gian AIS mới nhất
         self.owner = {}                     # portCallId -> MMSI đang giữ lượt ghé
         self.by_imo = defaultdict(dict)     # IMO -> {portCallId: bản mới nhất}, để gắn lại khi biết MMSI đúng
+        self.by_mmsi = defaultdict(dict)    # như trên, theo MMSI ghi trong lượt ghé
         self.unresolved = set()             # lượt ghé không tìm ra MMSI
-        self.invalid = 0
+        self.invalid = 0                    # tin thiếu trường hoặc sai giờ, không đưa vào xử lý
 
     def route(self, recv: float, kind: str, mmsi: int | None, body: dict) -> list[dict]:
         if kind == "location":
-            if body["time"] > recv + FUTURE_S:
+            if not mmsi or not valid_location(body, recv):
                 self.invalid += 1
                 return []
-            self.seen.add(mmsi)
-            return [{"type": "fix", "mmsi": mmsi, "t": body["time"], "recv": recv, "body": body}]
-        if kind == "metadata" and body.get("imo") and self.live.get(body["imo"]) != mmsi:
+            self.clock = max(self.clock, body["time"])
+            out = [{"type": "fix", "mmsi": mmsi, "t": body["time"], "recv": recv, "body": body}]
+            if mmsi not in self.seen:
+                self.seen.add(mmsi)
+                calls = {**self.by_mmsi.get(mmsi, {}), **self.by_imo.get(self.ship_imo.get(mmsi), {})}
+                out += self._reassign(calls, recv)
+            return out
+        if kind == "metadata" and mmsi and body.get("imo") and self.live.get(body["imo"]) != mmsi:
             self.live[body["imo"]] = mmsi
-            return [m for c in list(self.by_imo[body["imo"]].values()) for m in self._assign(c, recv)]
+            return self._reassign(self.by_imo.get(body["imo"], {}), recv)
         if kind == "port_call":
-            if body.get("imoLloyds"):
-                self.by_imo[body["imoLloyds"]][body["portCallId"]] = body
-            return self._assign(body, recv)
+            try:
+                call_id, call = body["portCallId"], astuple(parse_call(body))
+            except (KeyError, TypeError, ValueError):
+                self.invalid += 1
+                return []
+            for index, k in ((self.by_imo, body.get("imoLloyds")), (self.by_mmsi, body.get("mmsi"))):
+                if k:
+                    index[k][call_id] = body
+            return self._assign(body, call, recv)
         return []
 
-    def _assign(self, c: dict, recv: float) -> list[dict]:
-        call_id, mmsi, out = c["portCallId"], call_mmsi(c, self.live, self.reference, self.seen), []
-        old = self.owner.get(call_id)
+    def _reassign(self, calls: dict, recv: float) -> list[dict]:
+        """Gắn lại các lượt ghé mà MMSI đúng nay đã khác."""
+        return [m for i, c in list(calls.items())
+                if self.owner.get(i, 0) != call_mmsi(c, self.live, self.reference, self.seen)
+                for m in self._assign(c, astuple(parse_call(c)), recv)]
+
+    def _assign(self, body: dict, call: tuple, recv: float) -> list[dict]:
+        call_id, mmsi = body["portCallId"], call_mmsi(body, self.live, self.reference, self.seen)
+        out, t = [], self.clock or recv
+        old = self.owner.pop(call_id, None)
         if old and old != mmsi:              # trước đó gắn vào MMSI cũ của cùng con tàu
-            out.append({"type": "drop", "mmsi": old, "t": recv, "recv": recv, "call_id": call_id})
+            out.append({"type": "drop", "mmsi": old, "t": t, "recv": recv, "call_id": call_id})
         if mmsi:
             self.owner[call_id] = mmsi
             self.unresolved.discard(call_id)
-            out.append({"type": "call", "mmsi": mmsi, "t": recv, "recv": recv, "call": astuple(parse_call(c))})
+            out.append({"type": "call", "mmsi": mmsi, "t": t, "recv": recv, "call": call})
         else:
             self.unresolved.add(call_id)
         return out
@@ -62,12 +91,13 @@ class VesselJob:
 
     def __init__(self, mmsi: int, ports: PortIndex):
         self.mmsi, self.ports = mmsi, ports
-        self.stream, self.alerts = VesselStream(mmsi, ports), VesselAlerts(mmsi)
+        self.stream, self.alerts, self.last = VesselStream(mmsi, ports), VesselAlerts(mmsi), 0.0
 
     def process(self, messages: list[tuple[int, dict]]) -> list[dict]:
         """messages: (offset, tin đầu vào) của tàu này trong một micro-batch, thứ tự bất kỳ."""
         messages = sorted(messages, key=lambda x: x[0])
-        fixes = [(i, Fix(b["time"], m["recv"], b["lat"], b["lon"], b["sog"], b["navStat"]))
+        self.last = max([self.last, *(m["t"] for _, m in messages)])
+        fixes = [(i, Fix(b["time"], m["recv"], b["lat"], b["lon"], b["sog"], b.get("navStat", 15)))
                  for i, m in messages if m["type"] == "fix" for b in [m["body"]]]
         events = self.stream.process(fixes)
         if fixes:
@@ -83,18 +113,27 @@ class VesselJob:
                 self.alerts.calls.pop(m["call_id"], None)
         return events
 
-    def due(self) -> float | None:
-        return self.alerts.due()
+    def due(self) -> float:
+        """Giờ cần xét lại: cảnh báo gần nhất, hoặc lúc có thể quên tàu này."""
+        return min(self.alerts.due() or self._forget_at(), self._forget_at())
 
     def fire(self, watermark: float) -> list[dict]:
-        return self.alerts.fire(watermark) if self.alerts.calls else []
+        return self.alerts.fire(watermark)
+
+    def expired(self, watermark: float) -> bool:
+        return watermark >= self._forget_at()
+
+    def _forget_at(self) -> float:
+        """7 ngày sau tin cuối và sau mọi ETA/ETD, làm tròn lên theo ngày để không phải đặt lại timer ở mỗi tin."""
+        last = max([self.last, *(t for c in self.alerts.calls.values() for t in (c.eta, c.etd) if t)])
+        return ((last + self.alerts.cfg.keep_s) // 86400 + 1) * 86400
 
     def to_state(self) -> dict:
-        return {"stream": self.stream.to_state(), "alerts": self.alerts.to_state()}
+        return {"stream": self.stream.to_state(), "alerts": self.alerts.to_state(), "last": self.last}
 
     @classmethod
     def from_state(cls, state: dict, mmsi: int, ports: PortIndex) -> "VesselJob":
         j = cls(mmsi, ports)
         j.stream = VesselStream.from_state(state["stream"], mmsi, ports)
-        j.alerts = VesselAlerts.from_state(state["alerts"], mmsi)
+        j.alerts, j.last = VesselAlerts.from_state(state["alerts"], mmsi), state["last"]
         return j

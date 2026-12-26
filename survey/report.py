@@ -20,20 +20,22 @@ from pathlib import Path
 LATE_S = (5, 60, 600)
 
 
+def parse_line(line: str) -> tuple:
+    try:
+        r = json.loads(line)
+        parts, body = r["topic"].split("/"), json.loads(r["payload"])
+    except ValueError:
+        return None, None, "bad_json", {}
+    return datetime.fromisoformat(r["recv_ts"]), int(parts[1]) if len(parts) == 3 else None, parts[-1], body
+
+
 def read_ais(run_dir: Path):
     """Sinh (recv_ts, mmsi, loại, dict). Đọc được cả file bị cắt dở."""
     for path in sorted((run_dir / "ais").glob("*.ndjson.gz")):
         try:
             with gzip.open(path, "rt", encoding="utf-8") as f:
                 for line in f:
-                    try:
-                        r = json.loads(line)
-                        parts, body = r["topic"].split("/"), json.loads(r["payload"])
-                    except ValueError:
-                        yield None, None, "bad_json", {}
-                        continue
-                    mmsi = int(parts[1]) if len(parts) == 3 else None
-                    yield datetime.fromisoformat(r["recv_ts"]), mmsi, parts[-1], body
+                    yield parse_line(line)
         except (EOFError, zlib.error, gzip.BadGzipFile):
             print(f"Cảnh báo: {path.name} bị cắt dở, dùng phần đọc được.", file=sys.stderr)
 

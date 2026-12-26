@@ -8,7 +8,8 @@ HOME_DIR="${FPA_HOME:-$HOME/.cache/finland-port-ais}"
 export JAVA_HOME="$HOME_DIR/jre" KAFKA_HEAP_OPTS="-Xms256m -Xmx512m" LOG_DIR="$HOME_DIR/kafka-logs"
 BIN="$HOME_DIR/kafka/bin" CONF="$HOME_DIR/server.properties" PID="$HOME_DIR/kafka.pid"
 
-running() { [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
+# Phải đúng là Kafka này: sau khi khởi động lại máy, số PID cũ có thể thuộc về chương trình khác.
+running() { [ -f "$PID" ] && grep -qsF -- "$CONF" "/proc/$(cat "$PID")/cmdline"; }
 
 JRE_URL=https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_linux_hotspot_17.0.21.1_2.tar.gz
 JRE_SHA256=5a092a0bc21de4c3d855480edd7945be9cfe157b38cdb84dac280511893bb009
@@ -20,7 +21,9 @@ fetch() {  # fetch <url> <lệnh băm> <mã băm> <thư mục đích>
   local file="$HOME_DIR/dl/$4.tgz"
   curl -fL --retry 3 -o "$file" "$1"
   echo "$3  $file" | "$2" -c -
-  mkdir "$HOME_DIR/$4.tmp" && tar xzf "$file" -C "$HOME_DIR/$4.tmp" --strip-components=1
+  rm -rf "$HOME_DIR/$4.tmp"
+  mkdir "$HOME_DIR/$4.tmp"
+  tar xzf "$file" -C "$HOME_DIR/$4.tmp" --strip-components=1
   mv "$HOME_DIR/$4.tmp" "$HOME_DIR/$4"
 }
 
@@ -58,7 +61,7 @@ EOF
       sleep 1
     done
     echo "Kafka không khởi động được, xem $LOG_DIR/stdout.log" >&2; exit 1 ;;
-  stop) if running; then kill "$(cat "$PID")"; echo "Đã gửi lệnh dừng"; else echo "Kafka không chạy"; fi ;;
+  stop) if running; then kill "$(cat "$PID")"; rm "$PID"; echo "Đã gửi lệnh dừng"; else echo "Kafka không chạy"; fi ;;
   status) if running; then echo "đang chạy, PID $(cat "$PID")"; else echo "không chạy"; fi ;;
   *) echo "Dùng: $0 install | start | stop | status" >&2; exit 2 ;;
 esac
