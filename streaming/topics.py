@@ -1,0 +1,23 @@
+"""Tên topic và cách tạo. Xem docs/thiet-ke-streaming.md mục 3."""
+from confluent_kafka import KafkaException
+from confluent_kafka.admin import AdminClient, NewTopic
+
+BOOTSTRAP = "127.0.0.1:9092"
+DAY = 86_400_000
+# vessel.input chỉ một phân vùng: AIS và lượt ghé phải giữ đúng thứ tự nhận với nhau, nếu không thì khi đọc bù
+# phần chạy trước sẽ đẩy watermark lên và làm phần chạy sau bị coi là trễ.
+INPUT, EVENTS, ALERTS, METRICS = "vessel.input", "vessel.events", "vessel.alerts", "vessel.metrics"
+RETENTION = {INPUT: 7 * DAY, EVENTS: 30 * DAY, ALERTS: 30 * DAY, METRICS: 7 * DAY}
+
+
+def create_topics(bootstrap: str = BOOTSTRAP, suffix: str = ""):
+    """Tạo các topic còn thiếu. suffix để chạy thử tách khỏi topic thật."""
+    admin = AdminClient({"bootstrap.servers": bootstrap})
+    have = admin.list_topics(timeout=10).topics
+    new = [NewTopic(n + suffix, 1, 1, config={"retention.ms": str(ms)}) for n, ms in RETENTION.items()
+           if n + suffix not in have]
+    for name, f in (admin.create_topics(new) if new else {}).items():
+        try:
+            f.result()
+        except KafkaException as e:
+            raise RuntimeError(f"không tạo được topic {name}: {e}") from e

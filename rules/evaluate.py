@@ -63,7 +63,11 @@ def load_fixes(runs: list[Path]):
 
 
 def load_ports(run: Path) -> PortIndex:
-    ref = load_gz(run / "reference" / "ports.json.gz")
+    return load_ports_file(run / "reference" / "ports.json.gz")
+
+
+def load_ports_file(path: Path) -> PortIndex:
+    ref = load_gz(path)
 
     def points(name, key):
         return {key(f): tuple(reversed(f["geometry"]["coordinates"]))

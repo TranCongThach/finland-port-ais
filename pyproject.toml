@@ -13,7 +13,8 @@ dev = [
 ]
 streaming = [
     "confluent-kafka>=2.6",
-    "pyspark==4.1.4",
+    "protobuf>=6.33",
+    "pyspark[sql]==4.1.4",
 ]
 
 [tool.uv]
