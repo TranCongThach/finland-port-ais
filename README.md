@@ -7,7 +7,7 @@ Nhận biết tàu **thả neo, cập cảng và rời cảng** từ tín hiệu
 | Bước | Nội dung | Trạng thái |
 |---|---|---|
 | 1 | Thu dữ liệu gốc, đo chất lượng | Xong: 10 giờ, 957.747 tin vị trí, 683 tàu, 0 lần mất kết nối |
-| 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Bản nháp: [docs/thiet-ke.md](docs/thiet-ke.md) |
+| 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Có bản Python thuần và [thiết kế](docs/thiet-ke.md), [lý do lựa chọn](docs/quyet-dinh.md); ngưỡng còn tạm thời, cần đo trên dữ liệu mới |
 | 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Chưa làm |
 | 4 | Airflow + dbt đối soát mỗi đêm | Chưa làm |
 | 5 | Grafana, CI/CD | Chưa làm |
@@ -53,6 +53,9 @@ uv sync
 
 .venv/bin/python -m survey.collect --hours 24              # thu 24 giờ, máy không được ngủ
 .venv/bin/python -m survey.collect --resume data/<lần_thu> # thu tiếp nếu bị ngắt
+
+# chạy quy tắc neo/cập/rời và so với ATA/ATD (dùng một file trong port_calls/ hoặc bản tải mới hơn)
+.venv/bin/python -m rules.evaluate <port-calls>.json.gz data/<lần_thu> [data/<lần_thu> ...]
 ```
 
 Kiểm tra code: `.venv/bin/ruff check .` và `.venv/bin/python -m pytest -q`.
@@ -61,13 +64,15 @@ Kiểm tra code: `.venv/bin/ruff check .` và `.venv/bin/python -m pytest -q`.
 
 - Chỉ có tàu lớp A; tàu cá đã bị Digitraffic lọc bỏ.
 - ATA/ATD thường được nhập sau sự kiện, hay làm tròn và đôi khi sai, nên là mốc đối chiếu chứ không phải đáp án tuyệt đối.
-- Một số lượt ghé thiếu MMSI, phải ghép với AIS qua số IMO.
+- Một số lượt ghé thiếu MMSI hoặc ghi MMSI cũ, nên ghép với AIS qua số IMO trước.
+- Một số tàu báo vị trí sai hàng trăm km, giống nhiễu GPS; quy tắc bỏ qua các vị trí này.
 - API `port-calls` v1 ngừng sau 01/07/2027, thay bằng `port-call/v2/visits`.
 
 ## Cấu trúc
 
 ```
 survey/      thu dữ liệu và báo cáo
+rules/       quy tắc neo/cập/rời và phần so với ATA/ATD
 tests/       kiểm thử
 docs/        sơ đồ, tài liệu thiết kế
 .claude/     skill và hook cho Claude Code

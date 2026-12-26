@@ -1,8 +1,8 @@
 # Thiết kế quy tắc nhận biết neo, cập và rời cảng
 
-**Trạng thái: bản nháp, chờ duyệt.** Chưa có code Kafka/Spark. Mọi ngưỡng trong tài liệu này là **tạm thời**: chúng được chọn và thử trên cùng một lần thu 10 giờ, vào đêm Giáng sinh, nên chưa được kiểm chứng độc lập.
+**Trạng thái: bản nháp, chờ duyệt.** Quy tắc đã có bản Python thuần trong `rules/`, chưa có code Kafka/Spark. Lý do của từng lựa chọn nằm ở [quyet-dinh.md](quyet-dinh.md). Mọi ngưỡng trong tài liệu này là **tạm thời**: chúng được chọn và thử trên cùng một lần thu 10 giờ, vào đêm Giáng sinh, nên chưa được kiểm chứng độc lập.
 
-Dữ liệu: 25/12/2026 15:57 → 26/12/2026 02:00 (giờ UTC), gộp hai lần thu, đã bỏ phần chồng nhau. ATA/ATD lấy từ bản port-calls tải lúc 02:01 UTC ngày 26/12.
+Dữ liệu: 25/12/2026 15:57 → 26/12/2026 02:00 (giờ UTC), gộp hai lần thu, đã bỏ phần chồng nhau. ATA/ATD lấy từ bản port-calls tải khoảng 03:00 UTC ngày 26/12.
 Source: Fintraffic / digitraffic.fi, license CC 4.0 BY.
 
 ## 1. Chất lượng dữ liệu
@@ -39,29 +39,33 @@ Số tin theo giờ nhận:
 
 (8 tin cuối rơi vào giờ 02.)
 
-Khớp tàu giữa port-calls (891 lượt ghé, 8 ngày) và AIS:
+Khớp tàu giữa port-calls (893 lượt ghé, khoảng 8 ngày) và AIS:
 
 | Nhóm | Khớp |
 |---|---|
-| Mọi tàu xác định được MMSI | 116/252 (46%); số còn lại phần lớn không ở trong vùng phủ lúc thu |
-| Tàu đang nằm cảng (đã có ATA, chưa có ATD) | 54/64 (84%) |
+| Mọi tàu xác định được MMSI | 136/252 (54%) |
+| Tàu đang nằm cảng (đã có ATA, chưa có ATD) | 63/63 |
 
-100 lượt ghé thiếu MMSI được tìm ra qua số IMO; 62 lượt không xác định được.
+62 lượt ghé không xác định được MMSI.
+
+**MMSI trong port-calls có khi đã cũ.** 22 tàu có MMSI khác với số đang phát, dù cùng số IMO. Vì vậy phải ghép theo IMO trước, MMSI sau. Bản nháp đầu ghép theo MMSI nên chỉ khớp 54/64 tàu nằm cảng.
+
+**Có vị trí sai do nhiễu.** 10 tàu báo tổng cộng 2.448 tin ở quanh một điểm trong đất liền (57,67°N, 32,53°E), có tàu "nhảy" hàng trăm km trong vài giây. Kiểu này giống nhiễu hoặc giả GPS, nguyên nhân chưa được xác minh. Trong khoảng thu, không tàu nào trong số này có port-calls.
 
 ## 2. Mốc ATA/ATD dùng để đối chiếu
 
 | | ATA | ATD |
 |---|---|---|
-| Có trong khoảng thu | 15 | 16 |
-| Loại: tàu không có tin AIS nào | 1 (Compadre) | 1 (Nina) |
-| Loại: tàu đã dừng sẵn khi bắt đầu thu, không thấy lúc cập | 1 (Viking Glory) | 0 |
-| **Dùng được** | **13** | **15** |
-| Trong đó là cập/rời bến | 13 | 13 |
-| Trong đó là rời khu neo | 0 | 2 (Luxomar, Doggersbank) |
+| Có trong khoảng thu | 15 | 17 |
+| Loại: tàu đã dừng sẵn khi bắt đầu thu | 1 (Viking Glory) | 0 |
+| Loại: sát lúc kết thúc thu | 0 | 1 (Zeus of Finland) |
+| **Dùng được** | **14** | **16** |
+| Trong đó là cập/rời bến | 13 | 14 |
+| Trong đó là tới/rời khu neo | 1 (Compadre) | 2 (Luxomar, Doggersbank) |
 
-- Cảng `FIANK` trong port-calls là **khu neo**, không phải bến. ATD ở đó nghĩa là rời neo, phải tách khỏi rời bến.
-- 22/31 mốc tròn 5 phút, nên sai lệch vài phút là bình thường.
-- Mốc được nhập muộn: trung vị 11 phút, p90 81 phút, lâu nhất 138 phút. Các mốc của khoảng thu này vẫn có thể được bổ sung sau.
+- Mốc bị loại chỉ dựa vào dữ liệu và loại **trước khi** ghép, nên kết quả của quy tắc không làm đổi mẫu số.
+- Cảng `FIANK` trong port-calls là **khu neo**, không phải bến, nên phải tách riêng.
+- Trong 31 mốc của lần tải đầu, 22 mốc tròn 5 phút, nên sai lệch vài phút là bình thường. Độ trễ nhập: trung vị 11 phút, p90 81 phút, lâu nhất 138 phút.
 
 ## 3. Năm tàu tiêu biểu
 
@@ -90,84 +94,131 @@ AIS thấy dừng lúc 16:30 và rời lúc 17:14.
 
 ### Luxomar, tàu hàng: neo rồi vào Rauma
 - navStat về 0 lúc 16:33 nhưng tàu còn quanh quẩn 0,3–2 kn tới gần 18:00. ATD khu neo ghi 17:30, đúng lúc tàu đang trôi chậm.
-- Tàu vào bến khoảng 20:09 và nằm yên trong vòng vài mét. ATA ghi 20:40, muộn khoảng 30 phút. Vị trí AIS cho thấy tàu đã ở bến, nên đây là chênh lệch về cách ghi nhận.
+- Tàu vào bến khoảng 20:06 và nằm yên trong vòng vài mét. ATA ghi 20:40, muộn hơn 30 phút. Vị trí AIS cho thấy tàu đã ở bến, nên đây là chênh lệch về cách ghi nhận.
 - navStat chỉ sang 5 lúc 01:23, tức sau hơn 5 giờ.
 
 ### Baltic Enabler, tàu hàng Pietarsaari: dừng rồi mới vào chỗ
 - Tốc độ xuống 0,2 kn lúc 18:34 nhưng tàu còn cách chỗ cuối 193 m, đang xoay (hướng mũi từ 185° sang 357°).
-- Vào đúng chỗ lúc khoảng 18:52. ATA 18:55, navStat 5 lúc 19:01.
-- Chỉ nhìn tốc độ thì lệch 20 phút; thêm điều kiện vị trí ổn định thì còn 3 phút.
+- Tàu nằm tạm khoảng 10 phút rồi nhích vào chỗ cuối lúc khoảng 18:50. ATA 18:55, navStat 5 lúc 19:01.
+- Chỉ nhìn lần dừng đầu thì lệch 20 phút; có bước đính chính thì còn dưới 5 phút.
 
 ## 4. Quy tắc đề xuất
 
 **Nguyên tắc: tốc độ và vị trí quyết định, navStat chỉ là gợi ý.** Trong 111 lần dừng ≥30 phút ở vị trí ổn định, 83 lần tàu không bật navStat 5.
 
 ### Chuẩn bị dữ liệu
-1. Bỏ tin trùng y hệt. Cùng (MMSI, `time`) mà khác nội dung thì giữ tin nhận sau.
-2. Coi là thiếu giá trị: `sog` ≥ 102, `heading` = 511, `cog` = 360. Tin thiếu tốc độ không làm đổi trạng thái.
-3. Chỉ theo dõi tàu có số IMO, loại 60–89 (khách, hàng, dầu). Lý do ở mục 5.
+1. Cùng (MMSI, `time`) thì giữ tin nhận sau. Tin có `time` lùi lại thì bỏ.
+2. `sog` ≥ 102 là thiếu tốc độ, bỏ qua tin đó.
+3. Vị trí đòi hỏi tốc độ trên 60 kn và xa hơn 1 km là vị trí sai, bỏ qua. Nếu vị trí mới ổn định suốt 10 phút thì bắt đầu lại từ đó, không phát sự kiện cập hay rời.
+4. Theo dõi tàu có trong port-calls, cộng với tàu loại 60–89 có số IMO. **Chỉ cảnh báo tàu có trong port-calls.** Dữ liệu gốc vẫn giữ đủ mọi tàu.
 
-### Trạng thái của mỗi tàu
+### Hai mốc thời gian của mỗi sự kiện
+- `event_time`: lúc việc xảy ra. Dùng để so với ATA/ATD.
+- `detected_time`: lúc nhận được tin làm đủ điều kiện kết luận. Dùng để đo cảnh báo chậm bao lâu, không được dùng thay `event_time`.
 
-| Sự kiện | Điều kiện | Thời điểm ghi nhận |
+### "Ở yên trong 25 m"
+Tính theo **thời gian**, không theo số tin, vì tàu phát tin thưa hẳn đi khi đậu:
+
+| Tàu đang đứng yên, navStat | Khoảng cách giữa hai tin: trung vị | p95 | p99 |
+|---|---|---|---|
+| 0 (nhiều phà không đổi navStat) | 10 giây | 20 giây | 30 giây |
+| 5 (buộc bờ) | 180 giây | 306 giây | 361 giây |
+| 1 (neo) | 180 giây | 360 giây | 895 giây |
+
+- Cửa sổ là đoạn tin gần nhất dài **ít nhất 2 phút**. Tàu phát 10 giây/tin thì gồm khoảng 13 tin; tàu phát 3 phút/tin thì hai tin là đủ.
+- Tâm là trung vị vĩ độ và trung vị kinh độ trong cửa sổ, để một vị trí lệch không kéo tâm đi.
+- Ở yên nghĩa là **mọi** vị trí trong cửa sổ cách tâm không quá 25 m.
+- 92% cửa sổ 2 phút của tàu **neo** cũng thỏa điều kiện này. Nó chỉ cho biết tàu ở yên, không phân biệt được neo với cập.
+
+### Sự kiện
+
+| Sự kiện | Điều kiện | `event_time` |
 |---|---|---|
-| **Dừng** | tốc độ ≤ 0,5 kn liên tục ≥ 2 phút | chưa phát sự kiện, chuyển sang xét neo/cập |
-| **Cập** | đang dừng, ở yên trong bán kính 25 m, và cách khu cảng ≤ 2 km | tin đầu tiên sau khi tàu vào chỗ ổn định |
-| **Neo** | đang dừng ≥ 30 phút, và trôi quá 15 m quanh tâm hoặc navStat = 1; không thỏa điều kiện cập | lúc bắt đầu dừng |
-| **Rời bến / rời neo** | tốc độ ≥ 2 kn, hoặc cách chỗ dừng > 150 m với tốc độ > 0,5 kn, kéo dài ≥ 1 phút | tin cuối cùng còn ≤ 0,5 kn |
+| **Dừng** (nội bộ) | tốc độ ≤ 0,5 kn liên tục ≥ 2 phút | không phát sự kiện |
+| **Cập** | đang dừng, ở yên, xác định được cảng, navStat khác 1 | tin đầu tiên kể từ khi tàu ở yên quanh chỗ đó |
+| **Cập, đính chính** | trong 30 phút sau khi báo cập, tàu ở yên tại chỗ khác cách hơn 25 m mà chưa rời | thay cho lần báo trước |
+| **Neo** | dừng ≥ 30 phút và (navStat = 1 hoặc bán kính p95 > 15 m) | lúc bắt đầu dừng |
+| **Cập, không xác định cảng** | dừng ≥ 30 phút, ở yên, bán kính ≤ 15 m, không có cảng nào gần | lúc bắt đầu dừng |
+| **Rời bến / rời neo** | tốc độ ≥ 2 kn, hoặc cách chỗ đậu > 150 m với tốc độ > 0,5 kn, kéo dài ≥ 1 phút | tin cuối cùng còn ≤ 0,5 kn |
 
-- Tàu đã dừng sẵn khi bắt đầu nhận dữ liệu: ghi "đang dừng, không rõ lúc cập", không phát sự kiện cập.
-- Mất tín hiệu quá 30 phút: giữ trạng thái cũ và đánh dấu "không chắc", không suy ra là đã rời.
-- Đổi bến trong cùng cảng (Viking Glory làm vậy lúc 16:28) tạo ra rời + cập mới. Khi đối soát phải gộp theo lượt ghé.
+- Tàu đã dừng sẵn khi bắt đầu nhận dữ liệu: sự kiện mang `start_known = false`, không dùng để đối soát lúc cập.
+- Mất tín hiệu quá 30 phút: giữ trạng thái cũ, sự kiện kế tiếp mang `uncertain = true`.
+- Đính chính có thể lặp lại nhiều lần khi tàu nhích chậm (Baltic Enabler: 7 lần). Phía nhận phải ghi đè theo lượt cập, không gửi cảnh báo mới.
 
-### Ngưỡng tạm thời và căn cứ
+### Xác định cảng
+1. Khu cảng có tọa độ gần nhất, trong vòng 2 km.
+2. Không có thì lùi về tọa độ của cảng, trong vòng 5 km.
+3. Vẫn không có thì ghi **"không xác định cảng"** và vẫn phát sự kiện.
 
-| Ngưỡng (tạm thời) | Giá trị | Căn cứ |
+84/261 khu cảng không có tọa độ. 73 khu lùi được về tọa độ cảng; 11 khu còn lại thuộc `FIHEL`, `FIHKO`, `FIINK`, `FIISN`, `FISAL`.
+Trong 32 mốc, 4 mốc bị ảnh hưởng: 3 mốc ở `FIANK` (khu neo, không có vị trí cố định, nên luôn là "không xác định cảng") và 1 mốc ở `FISKV/OIL` (vẫn ra đúng cảng nhờ khu bên cạnh cách 0,7 km). Không mốc nào cần tới bước 2, nên ngưỡng 5 km chưa được kiểm chứng bằng ATA/ATD.
+
+### Độ nhạy của ngưỡng (tất cả là tạm thời)
+Đổi từng ngưỡng một, giữ nguyên các ngưỡng khác:
+
+| Ngưỡng | Đang dùng | Đã thử | Ảnh hưởng tới cập/rời bến |
+|---|---|---|---|
+| Cửa sổ ở yên | 2 phút | 1, 4, 5 phút | số đúng không đổi, phát hiện chậm thêm tương ứng |
+| | | 10 phút | bỏ sót 3 lần cập, 3 lần rời của phà ghé ngắn (thử trước khi có đính chính) |
+| Bán kính ở yên | 25 m | 15 / 50 m | không đổi / kém hơn 1 lần ở mức ≤5 phút |
+| Tốc độ dừng | 0,5 kn | 0,3 / 1,0 | khác 1–2 lần; 1,0 tốt hơn cho rời neo nhưng chỉ có 2 mốc |
+| Thời gian dừng | 2 phút | 1, 5 phút | số đúng không đổi |
+| Tốc độ rời | 2 kn | 1, 3 | không đổi |
+| Khoảng cách rời | 150 m | 50, 300 m | gần như không đổi; 300 m tốt hơn cho rời neo |
+| Thời gian rời | 1 phút | 0,5 và 3 phút | không đổi |
+| Khoảng cách khu cảng | 2 km | 1, 3 km | không đổi |
+| Bán kính neo | 15 m | 10, 30 m | không đổi |
+| Đính chính | 30 phút | tắt | tắt thì ≤5 phút giảm từ 9 xuống 8 |
+| Thời gian xác nhận neo, mất tín hiệu, tốc độ nhảy vị trí | 30 phút, 30 phút, 60 kn | chưa quét | |
+| Ghép với ATA/ATD | ±60 phút | chưa quét | lệch lớn nhất ghép được là 52 phút |
+
+Tôi **không** đổi ngưỡng theo bảng này, vì chọn theo vài mốc của cùng một đêm thì dễ khớp ngẫu nhiên.
+
+## 5. Kết quả khi chạy trọn bộ quy tắc
+
+Chạy lại: `.venv/bin/python -m rules.evaluate <port-calls.json.gz> data/<lần_thu> ...`
+
+Theo dõi 369 tàu, phát 369 sự kiện (đã gộp đính chính). Ghép **một-một** với ATA/ATD cùng tàu, cùng loại, trong ±60 phút: ưu tiên nhiều cặp nhất rồi tới tổng độ lệch nhỏ nhất.
+
+| Loại | Mốc dùng được | Đúng | Bỏ sót | Lệch trung vị | ≤5 phút | ≤10 phút | Phát hiện sau (trung vị) |
+|---|---|---|---|---|---|---|---|
+| Cập | 13 | 13 | 0 | −2,3 phút | 9 | 11 | 2,0 phút |
+| Rời bến | 14 | 14 | 0 | +0,1 phút | 14 | 14 | 2,3 phút |
+| Tới khu neo | 1 | 1 | 0 | +48 phút | 0 | 0 | 30 phút |
+| Rời khu neo | 2 | 2 | 0 | −52 và −41 phút | 0 | 0 | 4,0 phút |
+
+Số âm nghĩa là AIS thấy trước mốc được ghi. Cả 27 lần cập/rời bến đều ra đúng mã cảng. "Đúng" ở khu neo chỉ có nghĩa là nằm trong ±60 phút; lệch 40–50 phút là **chưa dùng được**.
+
+### Sự kiện không có mốc tương ứng
+
+| | Cập | Rời bến |
 |---|---|---|
-| Tốc độ dừng | 0,5 kn | thử 0,3 cho kết quả tương đương, 1,0 kém hơn |
-| Thời gian dừng tối thiểu | 2 phút | 1–5 phút tìm đủ mọi mốc; 10 phút bỏ sót 6 mốc của phà ghé ngắn |
-| Tốc độ rời | 2 kn trong 1 phút | chưa thử giá trị khác |
-| Khoảng cách rời | 150 m | chưa thử giá trị khác |
-| Vị trí ổn định | 25 m | ATA lệch ≤5 phút: 9/13 (không có điều kiện này: 8/13) |
-| Bán kính tách neo và cập | 15 m (p95) | trên ngưỡng: 95/105 lần dừng navStat 1; dưới ngưỡng: 258/265 lần dừng navStat 5 |
-| Khoảng cách tới khu cảng | 2 km | tọa độ khu cảng lệch bến thật tới 1,1 km |
-| Thời gian xác nhận neo | 30 phút | chỉ mới đo trên các lần dừng ≥30 phút |
-| Mất tín hiệu | 30 phút | chưa thử |
-| Chờ tin trễ (watermark) | 2 phút | tin trễ nhất đo được là 27 giây |
-| Ghép sự kiện với ATA/ATD | ±60 phút | lệch lớn nhất đo được là 37 phút |
+| Tàu không có trong port-calls (sẽ không cảnh báo) | 16 | 14 |
+| Tàu có trong port-calls | 5 | 6 |
 
-Bán kính 15 m được so với navStat, mà navStat cũng do thuyền viên nhập tay nên không phải đáp án chắc chắn.
-
-## 5. Kết quả thử
-
-| Mốc | Số lượng | Lệch trung vị | Lệch ≤5 phút | Lệch ≤10 phút |
-|---|---|---|---|---|
-| Cập, theo vị trí ổn định | 13 | −2,3 phút | 9 | 11 |
-| Rời bến | 13 | +0,1 phút | 13 | 13 |
-| Rời neo | 2 | −3,7 và −36,6 phút | 1 | 1 |
-
-Số âm nghĩa là AIS thấy trước mốc được ghi. Đây là phép đo cho phần **dừng, vào chỗ và rời**, chọn lần dừng gần mốc nhất. Bộ quy tắc đầy đủ ở mục 4 (kèm lọc khu cảng, loại tàu và neo) chưa được chạy trọn vẹn từ đầu tới cuối.
-
-**Nhận nhầm.** Có 65 lần dừng ổn định trong vòng 2 km quanh khu cảng, chỉ 12 lần có ATA tương ứng. Phần lớn trong 53 lần còn lại là phà nội vùng (`L-317` 19 lần, `SUOKKI` 11 lần), tàu kéo và tàu hoa tiêu, vốn không khai port-calls. Vì vậy cần bộ lọc loại tàu. Lọc theo IMO và loại vẫn sót vài phà nội địa (`KOKAR`, `SUOMENLINNA II`, `SKIFTET`), nên cảnh báo chỉ nên phát cho tàu đang có lượt ghé trong port-calls.
+- 30 sự kiện đầu gần như đều là phà nội địa (`STELLA`, `SUOMENLINNA II`, `SKARVEN`, `KOKAR`...), vốn không khai port-calls.
+- 11 sự kiện sau đã được xem từng ca. 5 ca là đổi bến trong cùng cảng khi lượt ghé còn mở (Viking Glory 4, Genca 1). 6 ca có vẻ là cập/rời thật mà bản port-calls chưa ghi mốc: ví dụ Finneco II rời 17:59 với ETD 18:00, Finntide rời 21:58 với ETD 21:59, Coral Energy cập 00:20 với ETA 01:00. Phải tải lại port-calls sau vài ngày mới kết luận được.
 
 ## 6. Cảnh báo trễ và đối soát (đề xuất, chưa thử)
 
 - **Trễ cập:** quá ETA 30 phút mà chưa có sự kiện cập (tạm thời).
 - **Trễ rời:** quá ETD 30 phút mà tàu vẫn dừng (tạm thời).
 - **Đối soát:** ATA/ATD có thể được nhập sau nhiều giờ, nên mỗi đêm chạy lại 3 ngày gần nhất (tạm thời).
-- Ghép theo MMSI, thiếu thì theo IMO; sau đó theo cảng và mốc gần nhất. `FIANK` so với sự kiện neo, các cảng khác so với sự kiện cập/rời.
+- Ghép tàu theo IMO trước, MMSI sau; rồi ghép một-một như mục 5. `FIANK` so với sự kiện neo, các cảng khác so với sự kiện cập/rời.
+- Đổi bến trong cùng một lượt ghé không được tính là cập hay rời mới.
 - Chênh lệch lớn được ghi lại để xem xét, không tự coi là AIS sai: ở Luxomar, ATA ghi muộn hơn lúc tàu thực sự nằm ở bến.
 
 ## 7. Còn thiếu
 
-1. Chỉ có 13 lần cập, 13 lần rời bến, 2 lần rời neo và **không có mốc bắt đầu neo nào** để đối chiếu. Quy tắc neo là phần yếu nhất.
-2. Đêm Giáng sinh vắng tàu và nhiều phà. Nên thu thêm ít nhất 24 giờ ngày thường, **giữ nguyên ngưỡng** rồi mới đo, để biết quy tắc có đúng trên dữ liệu mới không.
-3. Chỉ 177/261 khu cảng có tọa độ. `FIANK` không có vị trí cố định.
-4. `port-calls` v1 bị gỡ sau 01/07/2027; bản v2 không có MMSI nên phải ghép qua IMO.
+1. Ngưỡng được chọn và đo trên cùng 10 giờ dữ liệu, chỉ có 27 mốc cập/rời bến, nhiều phà. Con số ở mục 5 còn lạc quan.
+2. **Neo là phần yếu nhất:** 3 mốc, lệch 41–52 phút. Tàu có thể trôi chậm rất lâu trước khi rời hẳn, và chưa rõ đại lý ghi mốc nào.
+3. Quy tắc không phân biệt được tàu neo sát cảng mà quên bật navStat 1 với tàu cập bến.
+4. Cần thu thêm 24 giờ ngày thường với **ngưỡng đóng băng** như hiện tại rồi mới đo.
+5. `port-calls` v1 bị gỡ sau 01/07/2027; bản v2 không có MMSI, nhưng ghép theo IMO vẫn dùng được.
 
 ## 8. Cần duyệt
 
-1. Dùng tốc độ và vị trí làm chính, navStat chỉ là gợi ý?
-2. Chỉ theo dõi tàu khách, hàng, dầu có số IMO, và chỉ cảnh báo tàu có trong port-calls?
-3. Mốc "cập" là lúc tàu vào chỗ ổn định, dù có thể sớm hơn ATA?
-4. Thu thêm 24 giờ ngày thường trước khi chốt ngưỡng?
+1. Tốc độ và vị trí quyết định, navStat chỉ là gợi ý?
+2. Chỉ cảnh báo tàu có trong port-calls?
+3. "Cập" là lúc tàu vào chỗ ổn định, có đính chính?
+4. Đóng băng ngưỡng, thu thêm 24 giờ ngày thường rồi mới đo lại?

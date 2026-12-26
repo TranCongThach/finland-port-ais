@@ -47,6 +47,16 @@ def latest_port_calls(run_dir: Path) -> dict:
     return calls
 
 
+def call_mmsi(call: dict, live: dict, reference: dict, ships) -> int:
+    """MMSI của tàu trong một lượt ghé, 0 nếu không rõ. live/reference: {IMO: MMSI}.
+
+    Ưu tiên IMO vì MMSI trong port-calls có khi là số cũ (tàu đã đổi cờ).
+    """
+    imo = call.get("imoLloyds") or -1
+    options = [m for m in (live.get(imo, 0), call.get("mmsi") or 0, reference.get(imo, 0)) if m > 0]
+    return next((m for m in options if m in ships), options[0] if options else 0)
+
+
 def ts(s):
     return datetime.fromisoformat(s) if s else None
 
@@ -94,11 +104,12 @@ def analyse(run_dir: Path) -> dict:
             newest[mmsi] = t
     lags.sort()
 
+    reference = {}
     ref = run_dir / "reference" / "vessels.json.gz"
     if ref.exists():
         for v in json.loads(gzip.decompress(ref.read_bytes())):
             if v.get("imo"):
-                imo_to_mmsi.setdefault(v["imo"], v["mmsi"])
+                reference[v["imo"]] = v["mmsi"]
 
     calls = latest_port_calls(run_dir)
     pc_mmsi, in_port, in_port_no_id = set(), set(), 0
@@ -106,10 +117,8 @@ def analyse(run_dir: Path) -> dict:
     move_mmsi, moves_matched = {"ata": set(), "atd": set()}, {"ata": 0, "atd": 0}
     by_imo = 0
     for c in calls.values():
-        mmsi = c.get("mmsi") or 0
-        if mmsi <= 0:
-            mmsi = imo_to_mmsi.get(c.get("imoLloyds") or -1, 0)
-            by_imo += mmsi > 0
+        mmsi = call_mmsi(c, imo_to_mmsi, reference, ships)
+        by_imo += mmsi > 0 and mmsi != c.get("mmsi")
         if mmsi > 0:
             pc_mmsi.add(mmsi)
         areas = c.get("portAreaDetails") or []
@@ -172,7 +181,7 @@ def show(r: dict) -> str:
         f"  Tin sai thứ tự: {pct(r['out_of_order'], n)}, lùi nhiều nhất {r['out_of_order_max_s']}s",
         "", "Port-calls",
         f"  {r['port_calls']} lượt ghé từ {r['port_call_files']} lần tải; "
-        f"{r['port_call_ids_via_imo']} lượt thiếu MMSI được tìm ra qua IMO",
+        f"{r['port_call_ids_via_imo']} lượt thiếu hoặc sai MMSI được tìm ra qua IMO",
         f"  Tàu khớp MMSI với AIS: {pct(r['matched'], r['port_call_ships'])} trong {r['port_call_ships']} tàu",
         f"  Tàu đang nằm cảng: {pct(r['in_port_matched'], r['in_port'])} khớp trong {r['in_port']} tàu "
         f"(thêm {r['in_port_without_id']} lượt không xác định được MMSI)",

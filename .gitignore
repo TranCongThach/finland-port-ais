@@ -5,3 +5,6 @@ data/
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Dữ liệu phụ tải thêm khi phân tích
+work/
