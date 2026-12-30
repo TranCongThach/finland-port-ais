@@ -106,6 +106,7 @@ Bộ quy tắc chỉ chạy khi có tin, nên cảnh báo trễ cần timer:
 - Lượt ghé đã có ATA/ATD, hoặc thiếu ETA/ETD, thì không đặt timer.
 - Đổi bến trong cùng một lượt ghé không tính là rời.
 - Phà ghé cùng cảng nhiều lần trong ngày: mỗi lần cập được gắn với lượt ghé có ETA gần nhất.
+- Lượt ghé đã có ATA mà tàu cập **sau** ETD thì chỉ coi là chưa rời nếu ngay trước đó tàu cũng đậu ở cảng này (đổi bến). Nếu không thì đó là chuyến mới mà port-calls chưa kịp ghi.
 - Mốc đã quá hạn từ trước khi hệ thống biết tới lượt ghé thì không báo muộn.
 - Lượt ghé có thể gắn vào MMSI cũ khi hệ thống chưa nhận metadata của tàu. Khi biết MMSI đúng thì phải chuyển lượt ghé sang.
 - Sự kiện neo mang cờ `experimental = true` và không dùng để cảnh báo.
@@ -114,15 +115,17 @@ Bộ quy tắc chỉ chạy khi có tin, nên cảnh báo trễ cần timer:
 
 Logic nằm trong `rules/alerts.py`, test được không cần Spark. Mô phỏng trên 10 giờ dữ liệu, với port-calls đúng như hệ thống biết ở từng thời điểm, cho **5 cảnh báo**:
 
-| Cảnh báo | Tàu, cảng | Mốc (UTC) | Bản port-calls sau đó |
+| Cảnh báo | Tàu, cảng | Mốc (UTC) | Port-calls ngày 30/12 |
 |---|---|---|---|
 | trễ rời | Eira, FIRAA | ETD 17:30 | ATD 18:00, sát ngưỡng |
-| trễ rời | Finnmill, FIHEL | ETD 19:00 | chưa có ATD, AIS vẫn thấy ở bến |
+| trễ rời | Finnmill, FIHEL | ETD 19:00 | vẫn chưa có ATD; AIS đêm đó thấy tàu ở bến |
 | trễ cập | Luxomar, FIRAU | ETA 19:20 | ATA 20:40 |
-| trễ cập | Compadre, FIOUL | ETA 22:00 | chưa có ATA, tàu đang neo |
-| trễ cập | Doggersbank, FIRAU | ETA 22:00 | chưa có ATA, tàu còn ở Uusikaupunki |
+| trễ cập | Compadre, FIOUL | ETA 22:00 | ATA 28/12 12:45 |
+| trễ cập | Doggersbank, FIRAU | ETA 22:00 | ATA 27/12 11:25 |
 
-Cả 5 đều hợp với dữ liệu, nhưng mẫu quá nhỏ và chưa đếm được những lần trễ bị bỏ sót.
+Trong 5 cảnh báo, 4 đã được xác nhận là trễ thật, còn Finnmill chưa xác nhận được.
+
+Trên lần thu ngày 26/12 có thêm 2 cảnh báo: Saltstraum trễ cập `FISKV` là đúng (ETA 06:00, ATA 13:45), còn Arktis trễ rời `FIVEI` là **sai**. Arktis rời lúc 07:11, cập một bến khác cách đó 3 km lúc 07:33, và lần cập này bị gắn vào lượt ghé cũ vì port-calls chưa có lượt kế tiếp. Lỗi đã sửa, có test, và 5 cảnh báo ở trên không đổi. Mẫu vẫn quá nhỏ, chưa đếm được những lần trễ bị bỏ sót.
 
 **Đã thử trên Spark:** timer chạy cho tàu không có tin mới, nhờ watermark do tàu khác đẩy, và không báo lại lần hai. Spark dùng watermark của batch **trước**, nên cảnh báo chậm hơn bản mô phỏng khoảng một batch.
 

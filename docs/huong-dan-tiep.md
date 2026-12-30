@@ -1,18 +1,16 @@
 # Hướng dẫn làm tiếp
 
-Dành cho chủ dự án, tự làm được mà không cần Claude. Viết ngày 26/12/2026.
+Dành cho chủ dự án, tự làm được mà không cần Claude. Viết ngày 26/12/2026, cập nhật số đo ngày 30/12/2026.
 Mọi lệnh chạy trong thư mục dự án. Các lệnh đã được chạy thử, trừ phần cài Docker ở mục 3 vì máy chưa có Docker.
 
-## 0. Làm ngay: sao lưu dữ liệu
+## 0. Sao lưu dữ liệu
 
-`data/` không có trên GitHub và không thu lại được. Hiện **chưa có bản sao nào**.
+`data/` không có trên GitHub và không thu lại được. Đến 30/12/2026, cả 6 lần thu đã có bản sao ở `~/AIS_data_backup`. Sau mỗi lần thu mới, sao lưu riêng thư mục đó rồi so lại:
 
 ```bash
-cp -r data ~/AIS_data_backup
+cp -r data/<lần_thu> ~/AIS_data_backup/
 diff -r data ~/AIS_data_backup && echo "Khớp hết"
 ```
-
-Lần thu sau thì sao lưu riêng thư mục mới: `cp -r data/<lần_thu> ~/AIS_data_backup/`.
 
 ## 1. Thu dữ liệu mới và đo quy tắc
 
@@ -61,16 +59,16 @@ ls work/port_calls/                                   # lấy tên file mới nh
 
 Nhìn trước hết vào ba con số: tỷ lệ `đúng / (đúng + bỏ sót)`, số lần lệch ≤5 phút, và dòng "thừa, có cảng, tàu có trong port-calls".
 
-| | 25–26/12, 10 giờ | Lần thu mới |
-|---|---|---|
-| Cập: đúng / bỏ sót | 13 / 0 | |
-| Cập: lệch ≤5 / ≤10 phút | 9 / 11 | |
-| Rời bến: đúng / bỏ sót | 14 / 0 | |
-| Rời bến: lệch ≤5 phút | 14 | |
-| Thừa ở cảng, tàu có trong port-calls: cập / rời | 5 / 6 | |
+| | 25–26/12, 10 giờ | 26/12, 3,4 giờ | 24 giờ ngày thường |
+|---|---|---|---|
+| Cập: đúng / bỏ sót | 13 / 0 | 8 / 0 | |
+| Cập: lệch ≤5 / ≤10 phút | 9 / 11 | 3 / 6 | |
+| Rời bến: đúng / bỏ sót | 14 / 0 | 12 / 0 | |
+| Rời bến: lệch ≤5 phút | 14 | 10 | |
+| Thừa ở cảng, tàu có trong port-calls: cập / rời | 5 / 6 | 5 / 3 | |
 
 ### Nguyên tắc: đo trước, chỉnh sau
-1. **Không sửa `Config` trong `rules/detector.py` và `AlertConfig` trong `rules/alerts.py` trước khi đo.** Ngưỡng hiện tại được chọn trên chính 10 giờ đầu, nên con số ở cột giữa đẹp hơn thực tế.
+1. **Không sửa `Config` trong `rules/detector.py` và `AlertConfig` trong `rules/alerts.py` trước khi đo.** Ngưỡng hiện tại được chọn trên chính 10 giờ đầu, nên con số ở cột đầu đẹp hơn thực tế.
 2. Kết quả mới kém hơn là chuyện bình thường. Ghi đúng con số đó vào README và CV.
 3. Muốn chỉnh ngưỡng sau khi đo thì được, nhưng phải thu thêm một lần nữa để kiểm tra. Không báo cáo con số đo trên dữ liệu đã dùng để chỉnh.
 
@@ -80,7 +78,7 @@ Nhìn trước hết vào ba con số: tỷ lệ `đúng / (đúng + bỏ sót)`
 
 | Thứ tự | Việc | Xong khi |
 |---|---|---|
-| 1 | Sao lưu `data/` | `diff -r` báo khớp hết |
+| 1 | Sao lưu `data/` | **xong ngày 30/12** cho 6 lần thu đang có |
 | 2 | Thu 24 giờ ngày thường, đo quy tắc | điền xong bảng ở mục 1, ghi số thật vào README |
 | 3 | Chạy trực tiếp cả luồng trong 24 giờ đó (lệnh ở mục 3) | `streaming.check` trên lần thu mới: không thiếu, không thừa sự kiện |
 | 4 | Bật đối soát mỗi đêm: `reconcile/airflow-local.sh start`, mở http://127.0.0.1:8080 và bật DAG `doi_soat_moi_dem`; máy phải mở lúc 02:00 UTC (9 giờ sáng Việt Nam) | lần chạy theo lịch có dấu xanh |
@@ -200,7 +198,7 @@ Nói đúng phần đã làm. Với phần chưa làm, nói "đã thiết kế, 
 Nhận tín hiệu AIS trực tiếp của tàu quanh Phần Lan, nhận ra tàu cập và rời cảng sau khoảng 2 phút, rồi so với giờ thực tế do cảng và đại lý ghi. Dữ liệu đi qua Kafka, Spark Structured Streaming rồi vào Iceberg, chạy trên một máy. Airflow và dbt so lại với ATA/ATD (mới chạy thử, chưa bật lịch hằng đêm), Grafana để xem. Hệ thống mới chạy trực tiếp 15 phút và phát lại 10 giờ, chưa chạy liên tục nhiều ngày.
 
 **Kết quả ra sao?**
-Trên 10 giờ dữ liệu, 957.747 tin: tìm được 13/13 lần cập và 14/14 lần rời quan sát được; 9/13 lần cập và 14/14 lần rời lệch không quá 5 phút. Nói luôn hạn chế: ngưỡng được chọn trên chính dữ liệu đó, mẫu nhỏ, lại vào đêm Giáng sinh. *(Có số đo mới thì thay vào đây.)*
+Trên 10 giờ dữ liệu, 957.747 tin: tìm được 13/13 lần cập và 14/14 lần rời quan sát được; 9/13 lần cập và 14/14 lần rời lệch không quá 5 phút. Ngưỡng được chọn trên chính dữ liệu đó, nên tôi đo lại trên 3,4 giờ dữ liệu mới mà không đổi ngưỡng: vẫn đủ 8/8 lần cập và 12/12 lần rời, nhưng chỉ 3/8 lần cập và 10/12 lần rời lệch không quá 5 phút. Nói luôn hạn chế: cả hai mẫu đều nhỏ và rơi vào ngày lễ. *(Có số đo mới thì thay vào đây.)*
 
 **Sao không dùng luôn navStat, vốn có sẵn trạng thái buộc bờ?**
 Vì thuyền viên nhập tay và hay quên: 83/111 lần dừng ổn định không bật "buộc bờ". Tôi dùng tốc độ và vị trí, navStat chỉ là gợi ý.

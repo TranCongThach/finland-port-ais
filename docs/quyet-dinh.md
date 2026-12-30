@@ -28,7 +28,8 @@ Trạng thái: hướng của mục 1–4 **đã được duyệt** ngày 26/12/
 - **Phương án khác:** (a) chỉnh tiếp trên dữ liệu đang có; (b) chấp nhận ngưỡng và dựng streaming luôn.
 - **Lý do:** chỉnh và đo trên cùng dữ liệu thì con số luôn đẹp hơn thực tế.
 - **Căn cứ:** chỉ có 27 mốc cập/rời bến và 3 mốc neo, vào đêm Giáng sinh.
-- **Xem lại khi:** đã đo trên dữ liệu mới. Nếu chỉnh ngưỡng sau đó thì cần thêm một lần thu khác để kiểm tra.
+- **Đã đo một phần (30/12/2026):** 3,4 giờ dữ liệu mới, tìm được 8/8 lần cập và 12/12 lần rời, nhưng chỉ 3/8 lần cập lệch không quá 5 phút. Mẫu còn nhỏ nên chưa đổi ngưỡng.
+- **Xem lại khi:** đã đo trên 24 giờ ngày thường. Nếu chỉnh ngưỡng sau đó thì cần thêm một lần thu khác để kiểm tra.
 
 ## 5. Ghép tàu theo IMO trước, MMSI sau
 - **Đã chọn:** tra IMO ra MMSI đang phát; không có thì dùng MMSI trong port-calls.
@@ -108,7 +109,7 @@ Mục 11–17 do Claude đề xuất và dùng để dựng ngày 26/12/2026, kh
 - **Đề xuất:** báo sau ETA/ETD 30 phút; tàu chưa từng có AIS thì chỉ ghi bảng; mốc quá hạn từ trước khi biết thì bỏ qua; nơi nhận là bảng và Grafana trước.
 - **Phương án khác:** báo ngay khi quá giờ; báo cả tàu không có dữ liệu; gửi Telegram từ đầu.
 - **Lý do:** nhiều tàu trong port-calls ở ngoài vùng phủ AIS, báo hết thì người nhận sẽ bỏ qua mọi cảnh báo.
-- **Căn cứ:** mô phỏng 10 giờ cho 5 cảnh báo, cả 5 hợp với dữ liệu. Mẫu quá nhỏ để kết luận.
+- **Căn cứ:** mô phỏng hai lần thu cho 7 cảnh báo: 5 đúng, 1 chưa xác nhận được, 1 sai đã sửa (Arktis). Mẫu quá nhỏ để kết luận.
 - **Xem lại khi:** có 24 giờ dữ liệu mới.
 
 ## 16. Một topic đầu vào, một phân vùng

@@ -209,6 +209,23 @@ Tổng cộng 104 sự kiện thừa trên 134 sự kiện biết được lúc 
 
 Tập tàu theo dõi lấy từ bản port-calls tải **sau** lần thu. Khi chạy thật, hệ thống chỉ biết port-calls ở thời điểm đó, nên kết quả thật có thể kém hơn.
 
+### Đo trên dữ liệu mới, 30/12/2026
+
+Lần thu `20261226T060125Z`: 06:01 → 09:26 UTC ngày 26/12, 357.678 tin vị trí, 686 tàu, không mất kết nối (dừng sớm 34 phút so với dự định). Ngưỡng giữ nguyên, port-calls tải ngày 30/12.
+
+| Loại | Mốc dùng được | Đúng | Bỏ sót | Lệch trung vị | ≤5 phút | ≤10 phút | Đúng cảng | Thừa ở cảng, tàu có trong port-calls |
+|---|---|---|---|---|---|---|---|---|
+| Cập | 8 | 8 | 0 | −5,5 phút | 3 | 6 | 8 | 5 |
+| Rời bến | 12 | 12 | 0 | +0,9 phút | 10 | 12 | 11 | 3 |
+
+Không có mốc khu neo nào, nên quy tắc neo vẫn chưa được kiểm chứng. Đã xem từng ca đáng chú ý:
+
+- **UBC Tampa, cập, −15 phút:** AIS cho thấy tàu nằm yên từ khoảng 06:36, ATA ghi 06:50.
+- **Finncanopus, cập, −13 phút:** tàu nhích chậm dưới 0,5 kn trong hơn 15 phút, tới khoảng 07:13 mới yên hẳn. Quy tắc báo 07:05, tức là hơi sớm.
+- **Arktis, rời, sai cảng:** khu cảng gần nhất thuộc `FIKEM`, port-calls ghi `FIVEI`. Hai cảng nằm sát nhau.
+
+**Đo lại 10 giờ đêm 25/12 với port-calls mới:** cập 15/15 (11 lần ≤5 phút), rời bến 18/18 (18 lần ≤5 phút). Cả 6 sự kiện thừa từng đoán là cập/rời thật nay đều có ATA/ATD; 5 ca còn lại là đổi bến trong cảng.
+
 ## 6. Cảnh báo trễ và đối soát (đề xuất, chưa thử)
 
 - **Trễ cập:** quá ETA 30 phút mà chưa có sự kiện cập (tạm thời).
@@ -220,7 +237,7 @@ Tập tàu theo dõi lấy từ bản port-calls tải **sau** lần thu. Khi ch
 
 ## 7. Còn thiếu
 
-1. Ngưỡng được chọn và đo trên cùng 10 giờ dữ liệu, chỉ có 27 mốc cập/rời bến, nhiều phà. Con số ở mục 5 còn lạc quan.
+1. Ngưỡng được chọn và đo trên cùng 10 giờ dữ liệu, chỉ có 27 mốc cập/rời bến, nhiều phà. Dữ liệu mới ngày 26/12 xác nhận là lạc quan: lệch giờ cập lớn hơn. Lần đo đó cũng chỉ có 20 mốc.
 2. **Neo là phần yếu nhất:** 3 mốc, lệch 41–52 phút. Tàu có thể trôi chậm rất lâu trước khi rời hẳn, và chưa rõ đại lý ghi mốc nào.
 3. Quy tắc không phân biệt được tàu neo sát cảng với tàu cập bến khi navStat 1 không bật, hoặc bật muộn hơn 2 phút sau khi dừng.
 4. Tàu neo xoay quanh mỏ neo quá 150 m có thể bị báo rời neo rồi neo lại. Doggersbank từng trôi trong bán kính 212 m. Chưa sửa vì ngưỡng đang đóng băng.

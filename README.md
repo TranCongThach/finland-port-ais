@@ -4,21 +4,23 @@ Nhận biết tàu **thả neo, cập cảng và rời cảng** từ tín hiệu
 
 ## Kết quả
 
-So sự kiện do quy tắc tìm ra với ATA/ATD, trên 10 giờ dữ liệu thật đêm 25/12/2026:
+So sự kiện do quy tắc tìm ra với ATA/ATD, trên dữ liệu thật:
 
-| | Tìm được | Lệch không quá 5 phút | Thừa ở cảng, tàu có trong port-calls |
-|---|---|---|---|
-| Cập bến | 13/13 | 9 | 5 |
-| Rời bến | 14/14 | 14 | 6 |
+| Dữ liệu | | Tìm được | Lệch không quá 5 phút | Lệch không quá 10 phút |
+|---|---|---|---|---|
+| **Mới**, không dùng để chọn ngưỡng: 3,4 giờ ngày 26/12/2026 | Cập bến | 8/8 | 3 | 6 |
+| | Rời bến | 12/12 | 10 | 12 |
+| Đã dùng để chọn ngưỡng: 10 giờ đêm 25/12/2026 | Cập bến | 13/13 | 9 | 11 |
+| | Rời bến | 14/14 | 14 | 14 |
 
-Chỉ tính các mốc có đủ dữ liệu AIS để quan sát. Mẫu còn nhỏ, lại vào đêm Giáng sinh, và **ngưỡng được chọn trên chính dữ liệu này**, nên số thật có thể kém hơn. Cách đo và phần rời neo (kém hơn) ở [docs/thiet-ke.md](docs/thiet-ke.md).
+Chỉ tính các mốc có đủ dữ liệu AIS để quan sát. Trên dữ liệu mới, quy tắc vẫn không bỏ sót nhưng giờ cập lệch nhiều hơn. Cả hai mẫu đều nhỏ và rơi vào ngày lễ, nên còn phải đo trên 24 giờ ngày thường. Cách đo, các sự kiện thừa và phần rời neo (kém hơn) ở [docs/thiet-ke.md](docs/thiet-ke.md).
 
 ## Tiến độ
 
 | Bước | Nội dung | Trạng thái |
 |---|---|---|
 | 1 | Thu dữ liệu gốc, đo chất lượng | Xong: 10 giờ, 957.747 tin vị trí, 683 tàu, 0 lần mất kết nối |
-| 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Có bản Python thuần và [thiết kế](docs/thiet-ke.md), [lý do lựa chọn](docs/quyet-dinh.md); ngưỡng còn tạm thời, cần đo trên dữ liệu mới |
+| 2 | Quy tắc nhận biết neo/cập/rời, dựa trên dữ liệu bước 1 | Có bản Python thuần và [thiết kế](docs/thiet-ke.md), [lý do lựa chọn](docs/quyet-dinh.md); ngưỡng còn tạm thời; đã đo trên 3,4 giờ dữ liệu mới, còn thiếu 24 giờ ngày thường |
 | 3 | Kafka → Spark Structured Streaming → Iceberg, cảnh báo | Chạy được trên một máy, xem [thiết kế và kết quả](docs/thiet-ke-streaming.md): phát lại 10 giờ dữ liệu thật, Spark cho 885/885 bản ghi trùng khớp với bản Python; bị tắt ngang thì vẫn đủ sau khi bỏ trùng theo mã. Số này cho thấy Spark tính đúng như bản Python, không phải độ chính xác của quy tắc |
 | 4 | Airflow + dbt đối soát mỗi đêm | Chạy được trên một máy: `reconcile/`, bảng `daily_quality` cho ngày 25/12 khớp với `rules.evaluate`. Đã chạy thử qua Airflow, chưa bật lịch hằng đêm |
 | 5 | CI trên GitHub Actions | Xong: ruff, pytest, và một lượt Kafka + Spark thật với dữ liệu giả |
