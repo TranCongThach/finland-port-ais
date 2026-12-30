@@ -104,6 +104,19 @@ def test_berth_shift_around_etd_is_still_a_late_departure():
     assert [x["kind"] for x in a.fire(17.5 * H)] == ["late_departure"]
 
 
+def test_new_visit_after_etd_is_not_a_late_departure_of_the_old_call():
+    """Arktis 26/12/2026: rời đúng giờ, cập bến khác khi port-calls chưa có lượt ghé kế tiếp."""
+    def alerts(arrived, *events):
+        a = vessel(eta=8 * H, etd=17 * H, arrived=arrived)
+        for e in events:
+            a.on_event(e)
+        a.on_fix(17.4 * H)
+        return [x["kind"] for x in a.fire(17.5 * H) if x["kind"] == "late_departure"]
+    assert alerts(True, berth(8 * H, "FIBBB"), leave(16.9 * H), berth(17.3 * H, id="s2")) == []
+    assert alerts(True, berth(17.3 * H)) == []
+    assert alerts(False, berth(17.3 * H)) == ["late_departure"]        # tới muộn hơn cả ETD, chưa có ATA
+
+
 def test_stay_forgotten_by_the_rules_is_closed():
     a = vessel(eta=None, etd=10 * H, arrived=True)
     a.on_event(berth(1 * H))

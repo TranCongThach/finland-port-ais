@@ -109,8 +109,14 @@ class VesselAlerts:
 
     def _still_there(self, c: Call) -> bool:
         # Đổi bến quanh giờ ETD làm lần cập đang giữ bắt đầu sau ETD, nhưng vẫn thuộc lượt ghé này
-        return any(loc == c.locode and end is None and (start <= c.etd or self._belongs(start, c))
+        return any(loc == c.locode and end is None
+                   and (start <= c.etd or self._belongs(start, c) and not (c.arrived and self._new_visit(loc, start)))
                    for loc, start, end in self.stays.values())
+
+    def _new_visit(self, locode: str, start: float) -> bool:
+        """Ngay trước đó tàu không đậu ở cảng này: là chuyến mới, port-calls có thể chưa có lượt ghé cho nó."""
+        before = max((s for s in self.stays.values() if s[1] < start), key=lambda s: s[1], default=None)
+        return before is None or before[0] != locode
 
     def _belongs(self, start: float, c: Call) -> bool:
         """Lần cập thuộc lượt ghé có ETA gần nó nhất ở cùng cảng, để phà quay vòng không bị tính nhầm chuyến."""
